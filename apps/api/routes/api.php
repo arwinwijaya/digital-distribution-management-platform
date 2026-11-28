@@ -63,7 +63,10 @@ Route::middleware('auth:api')->group(function () {
     // any request body is processed.
     Route::middleware('reject.stale_jwt')->group(function () {
     // Admin product price management (F3)
+    Route::post('/admin/products', [AdminProductController::class, 'store'])->middleware('rbac:admin_products:edit');
     Route::patch('/admin/products/{id}', [AdminProductController::class, 'update'])->middleware('rbac:admin_products:edit');
+    Route::patch('/admin/products/{id}/details', [AdminProductController::class, 'updateDetails'])->middleware('rbac:admin_products:edit');
+    Route::delete('/admin/products/{id}', [AdminProductController::class, 'destroy'])->middleware('rbac:admin_products:edit');
     Route::get('/admin/products/{id}/prices', [AdminProductController::class, 'prices'])->middleware('rbac:admin_products:read');
 
     // Admin outlet management (CRUD, purchase history, scoring)

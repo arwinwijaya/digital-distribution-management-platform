@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoginForm from '@/components/LoginForm';
 import { getStoredToken } from '@/lib/api';
-import { fetchAdminProducts, updateProductPrice, NO_CATEGORY_FILTER, type AdminProduct } from './api';
+import {
+  createProduct, deleteProduct, fetchAdminProducts, updateProductDetails, updateProductPrice,
+  NO_CATEGORY_FILTER, type AdminProduct, type ProductFormInput,
+} from './api';
+import { useRbacStore } from '@/store/useRbacStore';
 import { useDummyRefresh } from '@/dummy/guards';
-import { Button, Badge, Card, EmptyState, Input, PageHeader, Table, TableSummary, TablePagination, TableDensityToggle, Select } from '@/components/ui';
+import { Button, Badge, Card, EmptyState, Input, PageHeader, Table, TableSummary, TablePagination, TableDensityToggle, Select, Modal } from '@/components/ui';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { toggleSort, formatDateTime, type ColumnSort } from '@/lib/admin-table';
 import {
@@ -28,7 +32,23 @@ const STATUS_BADGE_VARIANT: Record<DisplayStatus, 'green' | 'yellow' | 'gray'> =
   Nonaktif: 'gray',
 };
 
+interface ProductFormState {
+  name: string; sku: string; price: string; stock_quantity: string;
+  category: string; description: string; is_active: boolean;
+}
+const EMPTY_FORM: ProductFormState = { name: '', sku: '', price: '', stock_quantity: '0', category: '', description: '', is_active: true };
+function formFromProduct(product: AdminProduct): ProductFormState {
+  return { name: product.name, sku: product.sku ?? '', price: String(product.price ?? ''), stock_quantity: String(product.stock_quantity ?? 0), category: product.category ?? '', description: product.description ?? '', is_active: product.is_active ?? true };
+}
 export default function AdminProductsPage() {
+  const canEditProducts = useRbacStore((state) => state.canEdit('admin_products'));
+  const [formOpen, setFormOpen] = useState(false);
+  const [formProduct, setFormProduct] = useState<AdminProduct | null>(null);
+  const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSaving, setFormSaving] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState<AdminProduct | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [ready, setReady] = useState(false);
@@ -130,6 +150,46 @@ export default function AdminProductsPage() {
     setExpandedProductId((current) => (current === product.id ? null : product.id));
   }
 
+  function openCreate() {
+    setFormProduct(null); setForm(EMPTY_FORM); setFormError(null); setActionError(null); setActionSuccess(null); setFormOpen(true);
+  }
+  function openEditProduct(product: AdminProduct) {
+    setFormProduct(product); setForm(formFromProduct(product)); setFormError(null); setActionError(null); setActionSuccess(null); setFormOpen(true);
+  }
+  function closeForm() {
+    if (formSaving) return;
+    setFormOpen(false); setFormProduct(null); setFormError(null);
+  }
+  async function handleSaveProduct() {
+    if (!token) return;
+    const name = form.name.trim(); const sku = form.sku.trim();
+    const price = Number(form.price); const stock = Number(form.stock_quantity === '' ? 0 : form.stock_quantity);
+    if (!name) { setFormError('Nama produk wajib diisi.'); return; }
+    if (!sku) { setFormError('SKU wajib diisi.'); return; }
+    if (form.price.trim() === '' || !Number.isFinite(price) || price < 0) { setFormError('Harga harus angka ≥ 0.'); return; }
+    if (!Number.isInteger(stock) || stock < 0) { setFormError('Stok harus bilangan bulat ≥ 0.'); return; }
+    const input: ProductFormInput = { name, sku, price, stock_quantity: stock, category: form.category.trim() || null, description: form.description.trim() || null, is_active: form.is_active };
+    setFormSaving(true); setFormError(null);
+    try {
+      if (formProduct) await updateProductDetails(token, formProduct.id, input); else await createProduct(token, input);
+      setFormOpen(false); setFormProduct(null);
+      setActionSuccess(formProduct ? 'Produk diperbarui.' : 'Produk ditambahkan.');
+      await loadProducts(token, { resetCursor: !formProduct, filters: filtersRef.current });
+    } catch (reason) { setFormError(reason instanceof Error ? reason.message : 'Produk tidak dapat disimpan.'); }
+    finally { setFormSaving(false); }
+  }
+  async function handleConfirmDelete() {
+    if (!token || !deletingProduct) return;
+    setDeleting(true); setActionError(null); setActionSuccess(null);
+    try {
+      await deleteProduct(token, deletingProduct.id);
+      if (expandedProductId === deletingProduct.id) closeExpandedRows();
+      setDeletingProduct(null); setActionSuccess('Produk dihapus (dinonaktifkan).');
+      await loadProducts(token, { filters: filtersRef.current });
+    } catch (reason) { setDeletingProduct(null); setActionError(reason instanceof Error ? reason.message : 'Produk tidak dapat dihapus.'); }
+    finally { setDeleting(false); }
+  }
+
   async function handleSavePrice() {
     if (!token || !editingProduct) return;
     const parsed = Number(newPrice);
@@ -209,13 +269,22 @@ export default function AdminProductsPage() {
     {
       key: 'action',
       header: 'Aksi',
-      render: (p: AdminProduct) => <ProductRowPriceAction product={p} onPrice={startEdit} />,
+      render: (p: AdminProduct) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {canEditProducts && <>
+            <ProductRowPriceAction product={p} onPrice={startEdit} />
+            <Button size="sm" variant="outline" type="button" aria-label={`Edit produk ${p.name}`} onClick={() => openEditProduct(p)}>Edit</Button>
+            <Button size="sm" variant="danger" type="button" aria-label={`Hapus produk ${p.name}`} onClick={() => { setActionError(null); setActionSuccess(null); setDeletingProduct(p); }}>Hapus</Button>
+          </>}
+        </div>
+      ),
     },
   ];
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Kelola produk" description="Perbarui harga produk dan pantau riwayat perubahan." />
+      <PageHeader title="Kelola produk" description="Tambah, edit, dan hapus produk, perbarui harga, serta pantau riwayat perubahan."
+        action={canEditProducts ? <Button type="button" onClick={openCreate}>Tambah produk</Button> : undefined} />
       {error && (
         <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700">
           <span>{error}</span>
@@ -336,6 +405,29 @@ export default function AdminProductsPage() {
 
         </div>
       </div>
+      <Modal open={formOpen} onClose={closeForm} title={formProduct ? `Edit produk — ${formProduct.name}` : 'Tambah produk'} footer={<>
+        <Button variant="ghost" onClick={closeForm} disabled={formSaving}>Batal</Button>
+        <Button onClick={handleSaveProduct} disabled={formSaving}>{formSaving ? 'Menyimpan...' : 'Simpan produk'}</Button>
+      </>}>
+        <div className="space-y-3">
+          {formError && <p role="alert" className="rounded-lg border border-danger-200 bg-danger-50 p-2 text-sm text-danger-700">{formError}</p>}
+          <Input id="product-form-name" label="Nama produk" maxLength={255} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+          <Input id="product-form-sku" label="SKU" maxLength={255} value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input id="product-form-price" label="Harga (Rp)" type="number" min="0" step="100" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />
+            <Input id="product-form-stock" label="Stok" type="number" min="0" step="1" value={form.stock_quantity} onChange={(e) => setForm((f) => ({ ...f, stock_quantity: e.target.value }))} />
+          </div>
+          <Input id="product-form-category" label="Kategori produk" maxLength={255} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+          <Input id="product-form-description" label="Deskripsi" maxLength={5000} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))} />Produk aktif (bisa dipesan)</label>
+        </div>
+      </Modal>
+      <Modal open={deletingProduct !== null} onClose={() => { if (!deleting) setDeletingProduct(null); }} title="Hapus produk?" footer={<>
+        <Button variant="ghost" onClick={() => setDeletingProduct(null)} disabled={deleting}>Batal</Button>
+        <Button variant="danger" onClick={handleConfirmDelete} disabled={deleting}>{deleting ? 'Menghapus...' : 'Ya, hapus'}</Button>
+      </>}>
+        <p><strong>{deletingProduct?.name}</strong> akan dinonaktifkan: tidak bisa dipesan lagi, tetapi tetap tampil sebagai Nonaktif di daftar ini. Riwayat pesanan dan riwayat harga tetap tersimpan.</p>
+      </Modal>
     </div>
   );
 }

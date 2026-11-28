@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductPriceRequest;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
@@ -36,6 +37,36 @@ class AdminProductController extends Controller
             'status' => 'success',
             'data' => $this->format($product),
         ]);
+    }
+
+    /** Create a product (admin/platform_owner only). */
+    public function store(StoreProductRequest $request): JsonResponse
+    {
+        $this->authorization->assertAdminOrOwner($request->user());
+
+        $product = $this->priceService->createProduct($request->validated());
+
+        return response()->json(['status' => 'success', 'data' => $this->formatFull($product)], 201);
+    }
+
+    /** Edit details + price (price change recorded in history). */
+    public function updateDetails(StoreProductRequest $request, int $id): JsonResponse
+    {
+        $this->authorization->assertAdminOrOwner($request->user());
+
+        $product = $this->priceService->updateDetails($id, $request->validated(), $request->user());
+
+        return response()->json(['status' => 'success', 'data' => $this->formatFull($product)]);
+    }
+
+    /** Soft delete: deactivate so orders and price history stay intact. */
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $this->authorization->assertAdminOrOwner($request->user());
+
+        $product = $this->priceService->deactivate($id);
+
+        return response()->json(['status' => 'success', 'data' => $this->formatFull($product)]);
     }
 
     /**
@@ -83,6 +114,26 @@ class AdminProductController extends Controller
             'id'    => $product->id,
             'name'  => $product->name,
             'price' => $product->price,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatFull(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'name' => $product->name,
+            'sku' => $product->sku,
+            'price' => $product->price,
+            'stock_quantity' => $product->stock_quantity,
+            'category' => $product->category,
+            'description' => $product->description,
+            'is_active' => $product->is_active,
+            'supplier_id' => $product->supplier_id,
+            'created_at' => $product->created_at?->toIso8601String(),
+            'updated_at' => $product->updated_at?->toIso8601String(),
         ];
     }
 

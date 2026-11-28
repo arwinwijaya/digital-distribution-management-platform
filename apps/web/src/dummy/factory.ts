@@ -31,6 +31,10 @@ export interface DummyProduct {
   name: string;
   category: string;
   price: number;
+  /** Optional overrides written by dummy admin mutations (create/edit/deactivate). */
+  is_active?: boolean;
+  stock_quantity?: number;
+  description?: string | null;
 }
 
 export interface DummySupplier {

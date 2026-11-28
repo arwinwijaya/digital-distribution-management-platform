@@ -1,7 +1,12 @@
 import { apiUrl, authHeaders } from '@/lib/api';
 import { withDummyRead } from '@/dummy/guards';
 import { useDummyStore } from '@/dummy/store';
-import { updateDummyProductPrice } from '@/dummy/mutations';
+import {
+  createDummyProduct,
+  deactivateDummyProduct,
+  updateDummyProductDetails,
+  updateDummyProductPrice,
+} from '@/dummy/mutations';
 import { compareRows, paginate } from '@/lib/admin-table';
 import { SUPPLIER_NAMES } from '@/dummy/seed';
 import { normalizeStock, deriveDisplayStatus } from './product-clarity';
@@ -10,7 +15,10 @@ import type { ProductSupplier } from './product-clarity';
 export type { ProductSupplier } from './product-clarity';
 
 // ── Dummy helpers ───────────────────────────────────────────────────────────
-interface DummyProductEntity { sku: string; name: string; category: string; price: number }
+interface DummyProductEntity {
+  sku: string; name: string; category: string; price: number;
+  is_active?: boolean; stock_quantity?: number; description?: string | null;
+}
 interface DummyAllProducts {
   products: DummyProductEntity[];
   orders: Array<{ created_at: string }>;
@@ -47,11 +55,11 @@ function baseDummyProducts(): AdminProduct[] {
     name: p.name,
     price: p.price.toFixed(2),
     sku: p.sku,
-    stock_quantity: dummyStock(i),
+    stock_quantity: p.stock_quantity ?? dummyStock(i),
     category: p.category,
-    is_active: dummyActive(i),
+    is_active: p.is_active ?? dummyActive(i),
     supplier: dummySupplier(i),
-    description: `Dummy product — ${p.category}`,
+    description: p.description ?? `Dummy product — ${p.category}`,
   } as AdminProduct));
 }
 
@@ -352,6 +360,48 @@ export async function updateProductPrice(token: string, productId: number, price
   const data = await response.json();
   if (!response.ok) throw new Error(parseError(data, 'Harga produk tidak dapat diperbarui.'));
   return (data.data ?? data) as AdminProduct;
+}
+
+export interface ProductFormInput {
+  name: string;
+  sku: string;
+  price: number;
+  stock_quantity: number;
+  category: string | null;
+  description: string | null;
+  is_active: boolean;
+}
+
+async function writeProduct(token: string, path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown, fallback: string): Promise<AdminProduct> {
+  const response = await fetch(apiUrl(path), {
+    method,
+    headers: authHeaders(token),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    // Laravel validation: surface the first field message (e.g. duplicate SKU).
+    const errors = (data as { errors?: Record<string, string[]> })?.errors;
+    const first = errors ? Object.values(errors)[0]?.[0] : undefined;
+    throw new Error(first ?? parseError(data, fallback));
+  }
+  return (data.data ?? data) as AdminProduct;
+}
+
+export async function createProduct(token: string, input: ProductFormInput): Promise<AdminProduct> {
+  if (useDummyStore.getState().isDummy) return createDummyProduct(input) as unknown as AdminProduct;
+  return writeProduct(token, '/admin/products', 'POST', input, 'Produk tidak dapat ditambahkan.');
+}
+
+export async function updateProductDetails(token: string, productId: number, input: ProductFormInput): Promise<AdminProduct> {
+  if (useDummyStore.getState().isDummy) return updateDummyProductDetails(productId, input) as unknown as AdminProduct;
+  return writeProduct(token, `/admin/products/${productId}/details`, 'PATCH', input, 'Produk tidak dapat diperbarui.');
+}
+
+/** "Hapus" = deactivate on the server (orders and price history are preserved). */
+export async function deleteProduct(token: string, productId: number): Promise<AdminProduct> {
+  if (useDummyStore.getState().isDummy) return deactivateDummyProduct(productId) as unknown as AdminProduct;
+  return writeProduct(token, `/admin/products/${productId}`, 'DELETE', undefined, 'Produk tidak dapat dihapus.');
 }
 
 export async function fetchPriceHistory(token: string, productId: number, opts?: { limit?: number; cursor?: number; signal?: AbortSignal }): Promise<PriceHistoryResult> {

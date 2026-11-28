@@ -459,7 +459,35 @@ export function updateDummyDelivery(
 
 // ─── Product price ───────────────────────────────────────────────────────────
 
-/** Store-bound wrapper for `PATCH /admin/products/:id`. */
+export interface DummyProductInput {
+  name: string;
+  sku: string;
+  price: number;
+  stock_quantity?: number;
+  category?: string | null;
+  description?: string | null;
+  is_active?: boolean;
+}
+
+function toAdminProduct(index: number, product: DummyProduct): DummyAdminProduct {
+  return {
+    id: index + 1,
+    name: product.name,
+    sku: product.sku,
+    category: product.category,
+    price: product.price,
+    ...(product.is_active !== undefined ? { is_active: product.is_active } : {}),
+    ...(product.stock_quantity !== undefined ? { stock_quantity: product.stock_quantity } : {}),
+    description: product.description ?? null,
+  };
+}
+
+/**
+ * Store-bound wrapper for `PATCH /admin/products/:id`.
+ * Only the price is touched: a deactivated row's `is_active` is never reset.
+ * Products keep POSITIONAL ids (index + 1), so rows are only replaced in place
+ * or appended — never spliced.
+ */
 export function updateDummyProductPrice(productId: number, price: number): DummyAdminProduct {
   const graph = getGraph();
   const products = graph.products ?? [];
@@ -470,16 +498,65 @@ export function updateDummyProductPrice(productId: number, price: number): Dummy
       ...graph,
       products: products.map((product, index) => (index === productId - 1 ? next : product)),
     });
-    return {
-      id: productId,
-      name: next.name,
-      sku: next.sku,
-      category: next.category,
-      price: next.price,
-      is_active: true,
-    };
+    return toAdminProduct(productId - 1, next);
   }
   return { id: productId, name: `Produk #${productId}`, price };
+}
+
+/** Store-bound wrapper for `POST /admin/products` (append → new positional id). */
+export function createDummyProduct(input: DummyProductInput): DummyAdminProduct {
+  const graph = getGraph();
+  const products = graph.products ?? [];
+  if (products.some((p) => p.sku.toLowerCase() === input.sku.toLowerCase())) {
+    throw new Error('SKU sudah digunakan.');
+  }
+  const next: DummyProduct = {
+    sku: input.sku,
+    name: input.name,
+    category: input.category ?? '',
+    price: input.price,
+    is_active: input.is_active ?? true,
+    stock_quantity: input.stock_quantity ?? 0,
+    description: input.description ?? null,
+  };
+  setGraph({ ...graph, products: [...products, next] });
+  return toAdminProduct(products.length, next);
+}
+
+/** Store-bound wrapper for `PATCH /admin/products/:id/details` (replace in place). */
+export function updateDummyProductDetails(productId: number, input: DummyProductInput): DummyAdminProduct {
+  const graph = getGraph();
+  const products = graph.products ?? [];
+  const index = productId - 1;
+  const existing = products[index];
+  if (!existing) throw new Error('Produk tidak ditemukan.');
+  if (products.some((p, i) => i !== index && p.sku.toLowerCase() === input.sku.toLowerCase())) {
+    throw new Error('SKU sudah digunakan.');
+  }
+  const next: DummyProduct = {
+    ...existing,
+    sku: input.sku,
+    name: input.name,
+    category: input.category ?? '',
+    price: input.price,
+    ...(input.is_active !== undefined ? { is_active: input.is_active } : {}),
+    ...(input.stock_quantity !== undefined ? { stock_quantity: input.stock_quantity } : {}),
+    description: input.description ?? null,
+  };
+  setGraph({ ...graph, products: products.map((p, i) => (i === index ? next : p)) });
+  return toAdminProduct(index, next);
+}
+
+/** Store-bound wrapper for `DELETE /admin/products/:id` (soft: is_active=false, in place). */
+export function deactivateDummyProduct(productId: number): DummyAdminProduct {
+  const graph = getGraph();
+  const products = graph.products ?? [];
+  const index = productId - 1;
+  const existing = products[index];
+  if (!existing) throw new Error('Produk tidak ditemukan.');
+  const next: DummyProduct = { ...existing, is_active: false };
+  setGraph({ ...graph, products: products.map((p, i) => (i === index ? next : p)) });
+  return toAdminProduct(index, next);
 }
 
 // ─── Promotions ──────────────────────────────────────────────────────────────

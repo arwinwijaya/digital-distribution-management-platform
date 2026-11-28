@@ -9,6 +9,7 @@ jest.mock('@/lib/api', () => ({
   getStoredToken: (...args: unknown[]) => (mockGetStoredToken as (...a: unknown[]) => string | null)(...args),
 }));
 import { useDummyStore } from '@/dummy/store';
+import { useRbacStore } from '@/store/useRbacStore';
 import { installDummy } from '@/dummy/install';
 import { SORT_ALLOWLISTS } from '@/lib/admin-table';
 
@@ -71,6 +72,8 @@ describe('admin products page', () => {
   beforeEach(() => {
     localStorage.clear();
     useDummyStore.getState().reset();
+    useRbacStore.getState().reset();
+    useRbacStore.getState().hydrateFromMe({ admin_products: 'edit' }, 'admin');
     installDummy();
     mockGetStoredToken.mockReturnValue('test-token');
     originalFetch = (globalThis as unknown as { fetch?: typeof fetch }).fetch;
@@ -152,6 +155,159 @@ describe('admin products page', () => {
     await waitFor(() => expect(screen.getByText(/Ubah harga —/)).toBeInTheDocument());
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Nilai stok')).not.toBeInTheDocument();
+  });
+
+  // ── Product management: tambah / edit / hapus ────────────────────────────
+  describe('product management actions', () => {
+    const methodCalls = (m: string) =>
+      fetchMock.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method === m);
+    const listCalls = () =>
+      fetchMock.mock.calls.filter((c) => /\/products\?/.test(String(c[0])) && !(c[1] as { method?: string } | undefined)?.method?.match(/POST|PATCH|DELETE/));
+
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (url: unknown, options?: { method?: string }) => {
+        const u = String(url);
+        const method = options?.method;
+        if (u.includes('/prices')) return jsonResponse(historyResponse);
+        if (method === 'POST' && u.endsWith('/admin/products')) return jsonResponse({ status: 'success', data: { id: 3, name: 'Teh Botol', sku: 'TEH-1', price: '5000.00' } });
+        if (method === 'PATCH' && u.endsWith('/details')) return jsonResponse({ status: 'success', data: { id: 1, name: 'Kopi Premium', price: '15000.00' } });
+        if (method === 'PATCH') return jsonResponse(updateResponse);
+        if (method === 'DELETE') return jsonResponse({ status: 'success', data: { id: 1, is_active: false } });
+        if (u.includes('/products')) return jsonResponse(productsResponse);
+        return jsonResponse({});
+      });
+    });
+
+    it('shows write actions for users with edit access', async () => {
+      const { default: Page } = await import('@/app/admin/products/page');
+      render(<Page />);
+      await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+      expect(screen.getByRole('button', { name: 'Tambah produk' })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Edit produk/ })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: /^Hapus produk/ })).toHaveLength(2);
+    });
+
+    it('hides all write actions (incl. Ubah harga) without edit access even with a token', async () => {
+      useRbacStore.getState().hydrateFromMe({ admin_products: 'read' }, 'admin');
+      const { default: Page } = await import('@/app/admin/products/page');
+      render(<Page />);
+      await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+      expect(screen.queryByRole('button', { name: 'Tambah produk' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Edit produk/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Hapus produk/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ubah harga' })).not.toBeInTheDocument();
+    });
+
+    it('creates a product via POST and reloads the list', async () => {
+      const { default: Page } = await import('@/app/admin/products/page');
+      render(<Page />);
+      await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+      const before = listCalls().length;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tambah produk' }));
+      fireEvent.change(screen.getByLabelText('Nama produk'), { target: { value: 'Teh Botol' } });
+      fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'TEH-1' } });
+      fireEvent.change(screen.getByLabelText('Harga (Rp)'), { target: { value: '5000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
+
+      await waitFor(() => expect(screen.getByText('Produk ditambahkan.')).toBeInTheDocument());
+      const post = methodCalls('POST');
+      expect(post).toHaveLength(1);
+      expect(String(post[0][0])).toMatch(/\/admin\/products$/);
+      expect(JSON.parse(post[0][1].body)).toMatchObject({ name: 'Teh Botol', sku: 'TEH-1', price: 5000 });
+      expect(listCalls().length).toBeGreaterThan(before);
+    });
+
+    it('shows server validation errors (duplicate SKU) and keeps the form open', async () => {
+      fetchMock.mockImplementation(async (url: unknown, options?: { method?: string }) => {
+        if (options?.method === 'POST') {
+          return { ok: false, status: 422, json: async () => ({ message: 'x', errors: { sku: ['SKU sudah digunakan.'] } }) } as Response;
+        }
+        return jsonResponse(productsResponse);
+      });
+      const { default: Page } = await import('@/app/admin/products/page');
+      render(<Page />);
+      await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tambah produk' }));
+      fireEvent.change(screen.getByLabelText('Nama produk'), { target: { value: 'Dup' } });
+      fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SKU-001' } });
+      fireEvent.change(screen.getByLabelText('Harga (Rp)'), { target: { value: '1000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
+
+      await waitFor(() => expect(screen.getByText('SKU sudah digunakan.')).toBeInTheDocument());
+      expect(screen.getByLabelText('SKU')).toBeInTheDocument();
+    });
+
+    it('edits product details via PATCH /details and reloads the list', async () => {
+      const { default: Page } = await import('@/app/admin/products/page');
+      render(<Page />);
+      await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+      const before = listCalls().length;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit produk Kopi Kapal' }));
+      expect(screen.getByLabelText('Nama produk')).toHaveValue('Kopi Kapal');
+      expect(screen.getByLabelText('SKU')).toHaveValue('SKU-001');
+      fireEvent.change(screen.getByLabelText('Nama produk'), { target: { value: 'Kopi Premium' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
+
+      await waitFor(() => expect(screen.getByText('Produk diperbarui.')).toBeInTheDocument());
+      const patch = methodCalls('PATCH');
+      expect(String(patch[0][0])).toMatch(/\/admin\/products\/1\/details$/);
+      expect(JSON.parse(patch[0][1].body)).toMatchObject({ name: 'Kopi Premium', sku: 'SKU-001', price: 15000 });
+      expect(listCalls().length).toBeGreaterThan(before);
+    });
+
+    it('asks for confirmation before deleting, then DELETEs and reloads', async () => {
+      const { default: Page } = await import('@/app/admin/products/page');
+      render(<Page />);
+      await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+      const before = listCalls().length;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hapus produk Kopi Kapal' }));
+      expect(methodCalls('DELETE')).toHaveLength(0);
+      expect(screen.getByText(/dinonaktifkan/)).toBeInTheDocument();
+
+      // Cancel: nothing sent.
+      fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+      expect(methodCalls('DELETE')).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hapus produk Kopi Kapal' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ya, hapus' }));
+
+      await waitFor(() => expect(screen.getByText('Produk dihapus (dinonaktifkan).')).toBeInTheDocument());
+      const del = methodCalls('DELETE');
+      expect(del).toHaveLength(1);
+      expect(String(del[0][0])).toMatch(/\/admin\/products\/1$/);
+      expect(listCalls().length).toBeGreaterThan(before);
+    });
+
+    it('dummy mode: add/edit/delete never hit the network and keep positional ids', async () => {
+      useDummyStore.getState().toggle();
+      const api = await import('@/app/admin/products/api');
+      fetchMock.mockClear();
+
+      const first = (await api.fetchAdminProducts('t', { limit: 100, cursor: 0, sort: 'id', order: 'asc' })).products;
+      const created = await api.createProduct('t', { name: 'Baru', sku: 'ZZ-NEW', price: 1000, stock_quantity: 3, category: 'X', description: null, is_active: true });
+      expect(created.id).toBe(first.length + 1);
+
+      const edited = await api.updateProductDetails('t', 1, { name: 'Diubah', sku: first[0].sku as string, price: 2000, stock_quantity: 1, category: 'X', description: null, is_active: true });
+      expect(edited.id).toBe(1);
+      await expect(api.createProduct('t', { name: 'Dup', sku: 'zz-new', price: 1, stock_quantity: 0, category: null, description: null, is_active: true })).rejects.toThrow(/SKU/);
+
+      await api.deleteProduct('t', 1);
+      // price-only update must not resurrect a deactivated product
+      const repriced = await api.updateProductPrice('t', 1, 3000);
+      expect(repriced.is_active).toBe(false);
+
+      const after = (await api.fetchAdminProducts('t', { limit: 100, cursor: 0, sort: 'id', order: 'asc' })).products;
+      expect(after).toHaveLength(first.length + 1);
+      expect(after.find((p) => p.id === 1)).toMatchObject({ name: 'Diubah', is_active: false });
+      expect(after.find((p) => p.id === first.length + 1)?.name).toBe('Baru');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   // ── Cycle 1: default sort + summary + timestamps ─────────────────────────

@@ -39,4 +39,55 @@ class ProductPriceService
             return $product->fresh();
         });
     }
+
+    /**
+     * Create a product. Initial price is the starting point, so no history row.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function createProduct(array $data): Product
+    {
+        return Product::create([
+            'name' => $data['name'],
+            'sku' => $data['sku'],
+            'price' => $data['price'],
+            'stock_quantity' => $data['stock_quantity'] ?? 0,
+            'category' => $data['category'] ?? null,
+            'description' => $data['description'] ?? null,
+            'is_active' => $data['is_active'] ?? true,
+        ])->fresh();
+    }
+
+    /**
+     * Update details and price in one transaction; price changes use history service.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateDetails(int $productId, array $data, User $actor): Product
+    {
+        return DB::transaction(function () use ($productId, $data, $actor): Product {
+            $this->updatePrice($productId, (float) $data['price'], $actor);
+            $product = Product::findOrFail($productId);
+            $product->fill(array_intersect_key($data, array_flip([
+                'name', 'sku', 'stock_quantity', 'category', 'description', 'is_active',
+            ])));
+            $product->save();
+
+            return $product->fresh();
+        });
+    }
+
+    /**
+     * Deactivate rather than hard-delete: preserve order items and price history.
+     */
+    public function deactivate(int $productId): Product
+    {
+        $product = Product::findOrFail($productId);
+        if ($product->is_active) {
+            $product->is_active = false;
+            $product->save();
+        }
+
+        return $product->fresh();
+    }
 }

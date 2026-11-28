@@ -209,7 +209,7 @@ describe('admin products page', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Tambah produk' }));
       fireEvent.change(screen.getByLabelText('Nama produk'), { target: { value: 'Teh Botol' } });
       fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'TEH-1' } });
-      fireEvent.change(screen.getByLabelText('Harga (Rp)'), { target: { value: '5000' } });
+      fireEvent.change(screen.getByLabelText('Harga awal (Rp)'), { target: { value: '5000' } });
       fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
 
       await waitFor(() => expect(screen.getByText('Produk ditambahkan.')).toBeInTheDocument());
@@ -234,7 +234,7 @@ describe('admin products page', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Tambah produk' }));
       fireEvent.change(screen.getByLabelText('Nama produk'), { target: { value: 'Dup' } });
       fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SKU-001' } });
-      fireEvent.change(screen.getByLabelText('Harga (Rp)'), { target: { value: '1000' } });
+      fireEvent.change(screen.getByLabelText('Harga awal (Rp)'), { target: { value: '1000' } });
       fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
 
       await waitFor(() => expect(screen.getByText('SKU sudah digunakan.')).toBeInTheDocument());
@@ -256,7 +256,7 @@ describe('admin products page', () => {
       await waitFor(() => expect(screen.getByText('Produk diperbarui.')).toBeInTheDocument());
       const patch = methodCalls('PATCH');
       expect(String(patch[0][0])).toMatch(/\/admin\/products\/1\/details$/);
-      expect(JSON.parse(patch[0][1].body)).toMatchObject({ name: 'Kopi Premium', sku: 'SKU-001', price: 15000 });
+      expect(JSON.parse(patch[0][1].body)).toEqual({ name: 'Kopi Premium' });
       expect(listCalls().length).toBeGreaterThan(before);
     });
 
@@ -293,14 +293,14 @@ describe('admin products page', () => {
       const created = await api.createProduct('t', { name: 'Baru', sku: 'ZZ-NEW', price: 1000, stock_quantity: 3, category: 'X', description: null, is_active: true });
       expect(created.id).toBe(first.length + 1);
 
-      const edited = await api.updateProductDetails('t', 1, { name: 'Diubah', sku: first[0].sku as string, price: 2000, stock_quantity: 1, category: 'X', description: null, is_active: true });
-      expect(edited.id).toBe(1);
       await expect(api.createProduct('t', { name: 'Dup', sku: 'zz-new', price: 1, stock_quantity: 0, category: null, description: null, is_active: true })).rejects.toThrow(/SKU/);
 
       await api.deleteProduct('t', 1);
       // price-only update must not resurrect a deactivated product
       const repriced = await api.updateProductPrice('t', 1, 3000);
       expect(repriced.is_active).toBe(false);
+      const edited = await api.updateProductDetails('t', 1, { name: 'Diubah' });
+      expect(edited).toMatchObject({ id: 1, price: 3000, is_active: false });
 
       const after = (await api.fetchAdminProducts('t', { limit: 100, cursor: 0, sort: 'id', order: 'asc' })).products;
       expect(after).toHaveLength(first.length + 1);

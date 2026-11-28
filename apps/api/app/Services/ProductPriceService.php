@@ -59,15 +59,15 @@ class ProductPriceService
     }
 
     /**
-     * Update details and price in one transaction; price changes use history service.
+     * Update metadata only (never price). Only provided keys are written, so an
+     * omitted field (e.g. is_active) is never reset by a stale form.
      *
      * @param  array<string, mixed>  $data
      */
-    public function updateDetails(int $productId, array $data, User $actor): Product
+    public function updateDetails(int $productId, array $data): Product
     {
-        return DB::transaction(function () use ($productId, $data, $actor): Product {
-            $this->updatePrice($productId, (float) $data['price'], $actor);
-            $product = Product::findOrFail($productId);
+        return DB::transaction(function () use ($productId, $data): Product {
+            $product = Product::lockForUpdate()->findOrFail($productId);
             $product->fill(array_intersect_key($data, array_flip([
                 'name', 'sku', 'stock_quantity', 'category', 'description', 'is_active',
             ])));

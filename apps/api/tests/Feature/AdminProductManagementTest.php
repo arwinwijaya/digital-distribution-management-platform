@@ -7,6 +7,7 @@ use App\Models\OrderItem;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
+use App\Models\RoleMenuAccess;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -129,7 +130,7 @@ class AdminProductManagementTest extends TestCase
         $product = Product::factory()->create(['sku' => 'OLD-1', 'price' => 10000]);
 
         $this->auth($token)->patchJson("/api/admin/products/{$product->id}/details", $this->payload([
-            'sku' => 'NEW-1', 'name' => 'Nama Baru', 'is_active' => false, 'price' => 10000,
+            'sku' => 'NEW-1', 'name' => 'Nama Baru', 'is_active' => false,
         ]))->assertOk()
             ->assertJsonPath('data.sku', 'NEW-1')
             ->assertJsonPath('data.name', 'Nama Baru')
@@ -152,18 +153,31 @@ class AdminProductManagementTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors(['sku']);
     }
 
-    public function test_edit_with_changed_price_records_price_history(): void
+    public function test_metadata_edit_preserves_current_price_status_and_history(): void
     {
         $token = $this->loginAs('admin');
-        $admin = User::where('email', 'admin-pm@example.com')->first();
-        $product = Product::factory()->create(['sku' => 'P-1', 'price' => 10000]);
+        $product = Product::factory()->create(['price' => 10000]);
+        $url = "/api/admin/products/{$product->id}";
 
-        $this->auth($token)->patchJson("/api/admin/products/{$product->id}/details", $this->payload(['sku' => 'P-1', 'price' => 18000]))
-            ->assertOk()->assertJsonPath('data.price', '18000.00');
+        $this->auth($token)->patchJson($url, ['price' => 15000])->assertOk();
+        $this->auth($token)->deleteJson($url)->assertOk();
+        $this->auth($token)->patchJson("{$url}/details", ['name' => 'Nama Baru'])
+            ->assertOk()->assertJsonPath('data.name', 'Nama Baru')
+            ->assertJsonPath('data.price', '15000.00')->assertJsonPath('data.is_active', false);
+        $this->auth($token)->patchJson("{$url}/details", ['name' => 'Nama Lain', 'price' => 10000])
+            ->assertOk()->assertJsonPath('data.price', '15000.00');
+        $this->assertSame(1, ProductPriceHistory::where('product_id', $product->id)->count());
+    }
 
-        $this->assertDatabaseHas('product_price_histories', [
-            'product_id' => $product->id, 'old_price' => 10000, 'new_price' => 18000, 'changed_by' => $admin->id,
-        ]);
+    public function test_admin_with_read_only_rbac_cannot_write_products(): void
+    {
+        $token = $this->loginAs('admin');
+        $product = Product::factory()->create();
+        RoleMenuAccess::where('role', 'admin')->where('menu_key', 'admin_products')->update(['level' => 'read']);
+
+        $this->auth($token)->postJson('/api/admin/products', $this->payload())->assertForbidden();
+        $this->auth($token)->patchJson("/api/admin/products/{$product->id}/details", ['name' => 'Nama Baru'])->assertForbidden();
+        $this->auth($token)->deleteJson("/api/admin/products/{$product->id}")->assertForbidden();
     }
 
     public function test_edit_unknown_product_returns_404(): void

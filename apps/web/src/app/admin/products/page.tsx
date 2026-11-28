@@ -5,7 +5,7 @@ import LoginForm from '@/components/LoginForm';
 import { getStoredToken } from '@/lib/api';
 import {
   createProduct, deleteProduct, fetchAdminProducts, updateProductDetails, updateProductPrice,
-  NO_CATEGORY_FILTER, type AdminProduct, type ProductFormInput,
+  NO_CATEGORY_FILTER, type AdminProduct, type ProductFormInput, type ProductDetailsInput,
 } from './api';
 import { useRbacStore } from '@/store/useRbacStore';
 import { useDummyRefresh } from '@/dummy/guards';
@@ -166,12 +166,28 @@ export default function AdminProductsPage() {
     const price = Number(form.price); const stock = Number(form.stock_quantity === '' ? 0 : form.stock_quantity);
     if (!name) { setFormError('Nama produk wajib diisi.'); return; }
     if (!sku) { setFormError('SKU wajib diisi.'); return; }
-    if (form.price.trim() === '' || !Number.isFinite(price) || price < 0) { setFormError('Harga harus angka ≥ 0.'); return; }
+    if (!formProduct && (form.price.trim() === '' || !Number.isFinite(price) || price < 0)) { setFormError('Harga harus angka ≥ 0.'); return; }
     if (!Number.isInteger(stock) || stock < 0) { setFormError('Stok harus bilangan bulat ≥ 0.'); return; }
-    const input: ProductFormInput = { name, sku, price, stock_quantity: stock, category: form.category.trim() || null, description: form.description.trim() || null, is_active: form.is_active };
+    const category = form.category.trim() || null;
+    const description = form.description.trim() || null;
     setFormSaving(true); setFormError(null);
     try {
-      if (formProduct) await updateProductDetails(token, formProduct.id, input); else await createProduct(token, input);
+      if (formProduct) {
+        // Metadata only, and only what actually changed: a stale form must not
+        // overwrite a newer price/status. Price changes use "Ubah harga".
+        const original = formFromProduct(formProduct);
+        const changes: ProductDetailsInput = {};
+        if (name !== original.name) changes.name = name;
+        if (sku !== original.sku) changes.sku = sku;
+        if (stock !== Number(original.stock_quantity)) changes.stock_quantity = stock;
+        if (category !== (formProduct.category || null)) changes.category = category;
+        if (description !== (formProduct.description || null)) changes.description = description;
+        if (form.is_active !== original.is_active) changes.is_active = form.is_active;
+        if (Object.keys(changes).length > 0) await updateProductDetails(token, formProduct.id, changes);
+      } else {
+        const input: ProductFormInput = { name, sku, price, stock_quantity: stock, category, description, is_active: form.is_active };
+        await createProduct(token, input);
+      }
       setFormOpen(false); setFormProduct(null);
       setActionSuccess(formProduct ? 'Produk diperbarui.' : 'Produk ditambahkan.');
       await loadProducts(token, { resetCursor: !formProduct, filters: filtersRef.current });
@@ -414,12 +430,12 @@ export default function AdminProductsPage() {
           <Input id="product-form-name" label="Nama produk" maxLength={255} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
           <Input id="product-form-sku" label="SKU" maxLength={255} value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input id="product-form-price" label="Harga (Rp)" type="number" min="0" step="100" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />
+            {!formProduct && <Input id="product-form-price" label="Harga awal (Rp)" type="number" min="0" step="100" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />}
             <Input id="product-form-stock" label="Stok" type="number" min="0" step="1" value={form.stock_quantity} onChange={(e) => setForm((f) => ({ ...f, stock_quantity: e.target.value }))} />
           </div>
           <Input id="product-form-category" label="Kategori produk" maxLength={255} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
           <Input id="product-form-description" label="Deskripsi" maxLength={5000} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
-          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))} />Produk aktif (bisa dipesan)</label>
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))} />Produk aktif</label>
         </div>
       </Modal>
       <Modal open={deletingProduct !== null} onClose={() => { if (!deleting) setDeletingProduct(null); }} title="Hapus produk?" footer={<>

@@ -372,6 +372,9 @@ export interface ProductFormInput {
   is_active: boolean;
 }
 
+/** Metadata-only edit: price is never sent (use updateProductPrice). Only changed keys are sent. */
+export type ProductDetailsInput = Partial<Omit<ProductFormInput, 'price'>>;
+
 async function writeProduct(token: string, path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown, fallback: string): Promise<AdminProduct> {
   const response = await fetch(apiUrl(path), {
     method,
@@ -393,7 +396,7 @@ export async function createProduct(token: string, input: ProductFormInput): Pro
   return writeProduct(token, '/admin/products', 'POST', input, 'Produk tidak dapat ditambahkan.');
 }
 
-export async function updateProductDetails(token: string, productId: number, input: ProductFormInput): Promise<AdminProduct> {
+export async function updateProductDetails(token: string, productId: number, input: ProductDetailsInput): Promise<AdminProduct> {
   if (useDummyStore.getState().isDummy) return updateDummyProductDetails(productId, input) as unknown as AdminProduct;
   return writeProduct(token, `/admin/products/${productId}/details`, 'PATCH', input, 'Produk tidak dapat diperbarui.');
 }

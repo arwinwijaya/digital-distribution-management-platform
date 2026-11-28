@@ -606,9 +606,9 @@
     "semantic_hash": ""
   },
   "apps/api/routes/api.php": {
-    "mtime": 1791957309.0628545,
-    "seen": 1791957375.9504461,
-    "ast_hash": "0533fc2fe9fcefd935d62aa3761be458",
+    "mtime": 1795905255.7574193,
+    "seen": 1795906846.0458634,
+    "ast_hash": "9a6006903616c631e63da79f83701b0a",
     "semantic_hash": ""
   },
   "apps/api/routes/console.php": {
@@ -2724,9 +2724,9 @@
     "semantic_hash": ""
   },
   "apps/api/app/Http/Controllers/AdminProductController.php": {
-    "mtime": 1789531677.0414064,
-    "seen": 1791346432.594886,
-    "ast_hash": "8e54cd7edf2c8cf18e5e656a54c63a6b",
+    "mtime": 1795908334.071212,
+    "seen": 1795908587.1599243,
+    "ast_hash": "615c737bb5603eebcf77e093c5b99fd9",
     "semantic_hash": ""
   },
   "apps/api/app/Http/Controllers/PromotionBroadcastController.php": {
@@ -2862,9 +2862,9 @@
     "semantic_hash": ""
   },
   "apps/api/app/Services/ProductPriceService.php": {
-    "mtime": 1789531677.0434074,
-    "seen": 1791346432.5954762,
-    "ast_hash": "d0c40f8cdb563d1b11ea6ecdf371dbc1",
+    "mtime": 1795908334.071212,
+    "seen": 1795908587.1604075,
+    "ast_hash": "f534bd0f785c813a46a13890be5b19bd",
     "semantic_hash": ""
   },
   "apps/api/app/Services/PromotionService.php": {
@@ -3018,21 +3018,21 @@
     "semantic_hash": ""
   },
   "apps/web/src/app/admin/products/api.ts": {
-    "mtime": 1790665715.2490008,
-    "seen": 1791346432.5966003,
-    "ast_hash": "86b22b7fa71f62bc28437f568544aa71",
+    "mtime": 1795908430.3609338,
+    "seen": 1795908587.1613796,
+    "ast_hash": "306659c34ad9b4f8c95b070e11541797",
     "semantic_hash": ""
   },
   "apps/web/src/app/admin/products/page.test.tsx": {
-    "mtime": 1790663414.3906825,
-    "seen": 1791346432.5966036,
-    "ast_hash": "a3992087dd7d4fdafa6653e5e7c58e3e",
+    "mtime": 1795908469.5841622,
+    "seen": 1795908587.1613822,
+    "ast_hash": "a3dca8e2ba8670f78afe460d23641b54",
     "semantic_hash": ""
   },
   "apps/web/src/app/admin/products/page.tsx": {
-    "mtime": 1790657854.9814968,
-    "seen": 1791346432.5966067,
-    "ast_hash": "da76eed174f85d5cb634c31f596f4324",
+    "mtime": 1795908430.368449,
+    "seen": 1795908587.1613848,
+    "ast_hash": "4c03f2636c0d09356104256e4c5cb776",
     "semantic_hash": ""
   },
   "apps/web/src/app/admin/promotions/api.ts": {
@@ -3420,9 +3420,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/dummy/factory.ts": {
-    "mtime": 1790150120.8777895,
-    "seen": 1791346432.59712,
-    "ast_hash": "0ffb881b37adc6b9afb0456e58b5e3df",
+    "mtime": 1795905345.837561,
+    "seen": 1795906846.0468376,
+    "ast_hash": "43eac1bf4dcccd94048ae9f717e530ab",
     "semantic_hash": ""
   },
   "apps/web/src/dummy/guards.test.ts": {
@@ -3468,9 +3468,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/dummy/mutations.ts": {
-    "mtime": 1790135197.6685014,
-    "seen": 1791346432.5971453,
-    "ast_hash": "36c10f5414b19eef7fc3b85cea07f413",
+    "mtime": 1795908430.3629436,
+    "seen": 1795908587.161843,
+    "ast_hash": "ba200e594da0c24f1fe44cd8c7816d11",
     "semantic_hash": ""
   },
   "apps/web/src/dummy/rng.ts": {
@@ -5682,9 +5682,9 @@
     "semantic_hash": ""
   },
   ".serena/project.yml": {
-    "mtime": 1790778958.5103662,
-    "seen": 1791346432.599727,
-    "ast_hash": "6d6381ed077f0ba43eb5166c2529926c",
+    "mtime": 1793757291.6970556,
+    "seen": 1795906846.0475643,
+    "ast_hash": "b752b1ae0d32278eddd6f82979dc2535",
     "semantic_hash": ""
   },
   "docker-compose.dev.yml": {
@@ -7503,6 +7503,60 @@
     "mtime": 1791957309.0714946,
     "seen": 1791957375.952142,
     "ast_hash": "9e3a54675c75a13e526ac74e0ec46573",
+    "semantic_hash": ""
+  },
+  "apps/api/app/Http/Requests/StoreProductRequest.php": {
+    "mtime": 1795908292.8170972,
+    "seen": 1795908587.1601238,
+    "ast_hash": "a3a702f9fe543dd96fa24df637a01a04",
+    "semantic_hash": ""
+  },
+  "apps/api/tests/Feature/AdminProductManagementTest.php": {
+    "mtime": 1795908310.499653,
+    "seen": 1795908587.1608784,
+    "ast_hash": "37750fcd1f35eeebe439b7380a1adf56",
+    "semantic_hash": ""
+  },
+  "docs/pocket/spec/2026-10-23-ui-ux-improvement-opportunities/phase-4-example-mapping.md": {
+    "mtime": 1795904391.8346944,
+    "seen": 1795906846.0484693,
+    "ast_hash": "79a905abca1512009a00a0a070b03380",
+    "semantic_hash": ""
+  },
+  "docs/pocket/spec/2026-10-23-ui-ux-improvement-opportunities/pitch-exploration.md": {
+    "mtime": 1795904391.8366928,
+    "seen": 1795906846.0484724,
+    "ast_hash": "133aa7e9f2c85de5f0507c861a5732dc",
+    "semantic_hash": ""
+  },
+  "docs/pocket/spec/2026-11-29-kasir-pos-module/pitch-exploration.md": {
+    "mtime": 1795906235.9448652,
+    "seen": 1795906846.0484746,
+    "ast_hash": "939763c63d0030b14cf9d93cb8e9e276",
+    "semantic_hash": ""
+  },
+  "resume.md": {
+    "mtime": 1795904391.8377037,
+    "seen": 1795906846.0484827,
+    "ast_hash": "b7beb0307a4d1ad95bc3cea5dab8d4a5",
+    "semantic_hash": ""
+  },
+  "docs/pocket/spec/2026-11-29-kasir-pos-module/lifecycle.json": {
+    "mtime": 1795908078.707153,
+    "seen": 1795908203.1071,
+    "ast_hash": "8552eaab1d85acd6fcc9d8a4edd1d314",
+    "semantic_hash": ""
+  },
+  "docs/pocket/spec/2026-11-29-kasir-pos-module/kasir-pos-spec.md": {
+    "mtime": 1795908074.6718497,
+    "seen": 1795908203.1084478,
+    "ast_hash": "6fa5771a8e24da41a6ad6b80b07ad8e8",
+    "semantic_hash": ""
+  },
+  "apps/api/app/Http/Requests/UpdateProductDetailsRequest.php": {
+    "mtime": 1795908292.7466345,
+    "seen": 1795908587.1601593,
+    "ast_hash": "6114d8ccdef774aeb3dd170512653432",
     "semantic_hash": ""
   }
 }

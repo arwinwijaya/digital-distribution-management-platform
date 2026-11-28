@@ -524,24 +524,23 @@ export function createDummyProduct(input: DummyProductInput): DummyAdminProduct 
 }
 
 /** Store-bound wrapper for `PATCH /admin/products/:id/details` (replace in place). */
-export function updateDummyProductDetails(productId: number, input: DummyProductInput): DummyAdminProduct {
+export function updateDummyProductDetails(productId: number, input: Partial<Omit<DummyProductInput, 'price'>>): DummyAdminProduct {
   const graph = getGraph();
   const products = graph.products ?? [];
   const index = productId - 1;
   const existing = products[index];
   if (!existing) throw new Error('Produk tidak ditemukan.');
-  if (products.some((p, i) => i !== index && p.sku.toLowerCase() === input.sku.toLowerCase())) {
+  if (input.sku !== undefined && products.some((p, i) => i !== index && p.sku.toLowerCase() === input.sku!.toLowerCase())) {
     throw new Error('SKU sudah digunakan.');
   }
   const next: DummyProduct = {
     ...existing,
-    sku: input.sku,
-    name: input.name,
-    category: input.category ?? '',
-    price: input.price,
+    ...(input.sku !== undefined ? { sku: input.sku } : {}),
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.category !== undefined ? { category: input.category ?? '' } : {}),
     ...(input.is_active !== undefined ? { is_active: input.is_active } : {}),
     ...(input.stock_quantity !== undefined ? { stock_quantity: input.stock_quantity } : {}),
-    description: input.description ?? null,
+    ...(input.description !== undefined ? { description: input.description } : {}),
   };
   setGraph({ ...graph, products: products.map((p, i) => (i === index ? next : p)) });
   return toAdminProduct(index, next);

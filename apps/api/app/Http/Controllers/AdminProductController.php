@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreProductRequest;
+use App\Http\Requests\UpdateProductDetailsRequest;
 use App\Http\Requests\UpdateProductPriceRequest;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
@@ -49,12 +50,12 @@ class AdminProductController extends Controller
         return response()->json(['status' => 'success', 'data' => $this->formatFull($product)], 201);
     }
 
-    /** Edit details + price (price change recorded in history). */
-    public function updateDetails(StoreProductRequest $request, int $id): JsonResponse
+    /** Edit metadata only; price changes use PATCH /admin/products/{id}. */
+    public function updateDetails(UpdateProductDetailsRequest $request, int $id): JsonResponse
     {
         $this->authorization->assertAdminOrOwner($request->user());
 
-        $product = $this->priceService->updateDetails($id, $request->validated(), $request->user());
+        $product = $this->priceService->updateDetails($id, $request->validated());
 
         return response()->json(['status' => 'success', 'data' => $this->formatFull($product)]);
     }

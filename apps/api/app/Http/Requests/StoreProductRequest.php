@@ -4,11 +4,9 @@ namespace App\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
- * Validates admin product create (POST) and detail edit (PATCH .../details).
- * Edit sends the full form; SKU uniqueness ignores the product being edited.
+ * Validates admin product creation. The price here is the initial price only.
  */
 class StoreProductRequest extends FormRequest
 {
@@ -22,14 +20,9 @@ class StoreProductRequest extends FormRequest
      */
     public function rules(): array
     {
-        $sku = Rule::unique('products', 'sku');
-        if (! $this->isMethod('post')) {
-            $sku->ignore((int) $this->route('id'));
-        }
-
         return [
             'name' => ['required', 'string', 'max:255'],
-            'sku' => ['required', 'string', 'max:255', $sku],
+            'sku' => ['required', 'string', 'max:255', 'unique:products,sku'],
             'price' => ['required', 'numeric', 'min:0', 'max:9999999999.99'],
             'stock_quantity' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'category' => ['nullable', 'string', 'max:255'],

@@ -2,8 +2,8 @@
  * rbac.test.ts — dummy RBAC matrix fixture.
  *
  * Story 3 (dummy parity): dummy mode must mirror the seeded default matrix
- * with zero network. Guards the shape (24 explicit keys), the fallback for
- * unknown roles (all `none`), and spot-check parity with the API seeder
+ * with zero network. Guards the complete catalog shape, unknown-role fallback
+ * (all `none`), and spot-check parity with the API seeder
  * (apps/api/database/seeders/RbacMatrixSeeder.php).
  */
 import { DUMMY_RBAC_MATRIX, MENU_KEYS, ROLES, getDummyMatrix } from '@/dummy/rbac';
@@ -39,28 +39,45 @@ const EXPECTED_MENU_KEYS = [
   'ai_actions',
   'ai_experiments',
   'supply_chain',
+  'invoice_template',
+  'kasir',
+  'kasir_discount',
+  'kasir_verify',
+  'kasir_refund',
+  'kasir_settings',
 ] as const;
 
 describe('DUMMY_RBAC_MATRIX shape', () => {
-  it('exposes exactly 24 menu keys in the canonical order', () => {
-    expect(MENU_KEYS).toHaveLength(24);
-    expect(new Set(MENU_KEYS).size).toBe(24);
+  it('pos_t02_boundary_2: exposes all 30 keys in canonical order and resolves Kasir permissions', () => {
+    expect(MENU_KEYS).toHaveLength(30);
+    expect(new Set(MENU_KEYS).size).toBe(30);
     expect([...MENU_KEYS]).toEqual([...EXPECTED_MENU_KEYS]);
-  });
+    expect(MENU_KEYS.slice(0, 25)).toEqual([...EXPECTED_MENU_KEYS.slice(0, 25)]);
+    expect(MENU_KEYS.slice(25)).toEqual(['kasir', 'kasir_discount', 'kasir_verify', 'kasir_refund', 'kasir_settings']);
 
-  it('appends AI menus after the 21 legacy keys', () => {
-    expect(MENU_KEYS.slice(0, 21)).toEqual([...EXPECTED_MENU_KEYS.slice(0, 21)]);
-    expect(MENU_KEYS.slice(21)).toEqual(['ai_actions', 'ai_experiments', 'supply_chain']);
+    const expected = {
+      platform_owner: ['edit', 'edit', 'edit', 'edit', 'edit'],
+      admin: ['edit', 'edit', 'edit', 'edit', 'edit'],
+      outlet: ['none', 'none', 'none', 'none', 'none'],
+      supplier: ['none', 'none', 'none', 'none', 'none'],
+      sales: ['none', 'none', 'none', 'none', 'none'],
+      driver: ['none', 'none', 'none', 'none', 'none'],
+      finance: ['read', 'none', 'none', 'none', 'none'],
+    } as const;
+    const posKeys = MENU_KEYS.slice(25);
+    for (const role of ROLES) {
+      expect(posKeys.map((key) => getDummyMatrix(role)[key])).toEqual(expected[role]);
+    }
   });
 
   it('exposes exactly 7 roles', () => {
     expect(ROLES).toHaveLength(7);
   });
 
-  it('resolves a 24-key map for every known role', () => {
+  it('resolves a 30-key map for every known role', () => {
     for (const role of ROLES) {
       const map = getDummyMatrix(role);
-      expect(Object.keys(map)).toHaveLength(24);
+      expect(Object.keys(map)).toHaveLength(30);
       for (const key of MENU_KEYS) {
         expect(['none', 'read', 'edit']).toContain(map[key]);
       }
@@ -71,7 +88,7 @@ describe('DUMMY_RBAC_MATRIX shape', () => {
 describe('getDummyMatrix fallback', () => {
   it('returns all-none for an unknown role', () => {
     const map = getDummyMatrix('unknown');
-    expect(Object.keys(map)).toHaveLength(24);
+    expect(Object.keys(map)).toHaveLength(30);
     for (const key of MENU_KEYS) {
       expect(map[key]).toBe('none');
     }
@@ -79,6 +96,7 @@ describe('getDummyMatrix fallback', () => {
 
   it('returns all-none for a null role', () => {
     const map = getDummyMatrix(null);
+    expect(Object.keys(map)).toHaveLength(30);
     for (const key of MENU_KEYS) {
       expect(map[key]).toBe('none');
     }

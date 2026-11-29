@@ -13,9 +13,7 @@ use Tests\TestCase;
 /**
  * Phase 8 RBAC catalog additions: `field_ops` + `driver_roster`.
  *
- * Locks the 19 -> 21 menu expansion and the default access levels added for
- * the mobile field operations surfaces (catalog now totals 24 keys after
- * Phase 9 `ai_actions`, `ai_experiments` + `supply_chain`).
+ * Locks the field-operations definitions and their default access levels.
  */
 class RbacFieldOpsCatalogTest extends TestCase
 {
@@ -27,7 +25,7 @@ class RbacFieldOpsCatalogTest extends TestCase
 
         $this->assertContains('field_ops', $keys);
         $this->assertContains('driver_roster', $keys);
-        $this->assertCount(24, $keys);
+        $this->assertCount(30, $keys);
     }
 
     public function test_catalog_metadata_continues_sort_order_and_grouping(): void
@@ -47,8 +45,10 @@ class RbacFieldOpsCatalogTest extends TestCase
     {
         $this->seed(RbacMatrixSeeder::class);
 
-        $this->assertSame(24, MenuDefinition::count());
-        $this->assertSame(89, RoleMenuAccess::where('level', '!=', 'none')->count());
+        $this->assertSame(30, MenuDefinition::count());
+        foreach (['field_ops' => ['platform_owner', 'admin', 'sales', 'driver'], 'driver_roster' => ['platform_owner', 'admin']] as $key => $roles) {
+            $this->assertSame(count($roles), RoleMenuAccess::where('menu_key', $key)->where('level', '!=', 'none')->count());
+        }
     }
 
     public function test_default_access_levels_for_new_menus(): void
@@ -81,7 +81,7 @@ class RbacFieldOpsCatalogTest extends TestCase
             ->assertOk();
 
         foreach ($response->json('data') as $role => $map) {
-            $this->assertCount(24, $map, "role {$role} should expose 24 menu keys");
+            $this->assertSame(MenuDefinition::keys(), array_keys($map), $role);
         }
 
         $this->assertSame('read', $response->json('data.driver.field_ops'));

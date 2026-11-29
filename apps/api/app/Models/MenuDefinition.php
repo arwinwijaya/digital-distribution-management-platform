@@ -15,9 +15,9 @@ class MenuDefinition extends Model
 {
     /**
      * Canonical menu catalog in display order — the single source of truth for
-     * the 24 menu keys shared by the seeder, RbacMatrixService and the frontend
-     * NavItem list. Kept as a constant (not only DB rows) so the RBAC endpoints
-     * can render a full 24-key map even on a fresh DB where the seed has not run.
+     * the keys shared by the seeder, RbacMatrixService and the frontend.
+     * Kept as a constant so the RBAC endpoints can render a full map even
+     * where the seed has not run.
      *
      * @var list<array{key:string, label:string, group:string, sort:int}>
      */
@@ -47,6 +47,11 @@ class MenuDefinition extends Model
         ['key' => 'ai_experiments',            'label' => 'Eksperimen AI',       'group' => 'analitik',    'sort' => 23],
         ['key' => 'supply_chain',              'label' => 'Rantai Pasok',        'group' => 'operasional', 'sort' => 24],
         ['key' => 'invoice_template',          'label' => 'Template Invoice',    'group' => 'admin',       'sort' => 25],
+        ['key' => 'kasir',                     'label' => 'Kasir',               'group' => 'operasional', 'sort' => 26],
+        ['key' => 'kasir_discount',            'label' => 'Diskon Kasir',        'group' => 'operasional', 'sort' => 27],
+        ['key' => 'kasir_verify',              'label' => 'Verifikasi Kasir',    'group' => 'operasional', 'sort' => 28],
+        ['key' => 'kasir_refund',              'label' => 'Refund Kasir',        'group' => 'operasional', 'sort' => 29],
+        ['key' => 'kasir_settings',            'label' => 'Pengaturan Kasir',    'group' => 'operasional', 'sort' => 30],
     ];
 
     protected $primaryKey = 'key';

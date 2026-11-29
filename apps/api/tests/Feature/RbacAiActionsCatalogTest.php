@@ -11,16 +11,14 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Phase 9 RBAC catalog additions: `ai_actions` + `ai_experiments` + `supply_chain`.
- *
- * Locks the 21 -> 24 menu expansion and the default access levels added for
- * the AI actions and supply chain surfaces.
+ * RBAC catalog additions through Phase 10: AI, supply chain, invoice template,
+ * and Kasir. Locks the catalog order and the AI/supply-chain default access.
  */
 class RbacAiActionsCatalogTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_catalog_preserves_legacy_order_and_appends_phase_nine_keys(): void
+    public function test_catalog_preserves_legacy_order(): void
     {
         $expectedKeys = [
             // The 21 legacy keys must remain in their established order.
@@ -49,10 +47,16 @@ class RbacAiActionsCatalogTest extends TestCase
             'ai_actions',
             'ai_experiments',
             'supply_chain',
+            'invoice_template',
+            'kasir',
+            'kasir_discount',
+            'kasir_verify',
+            'kasir_refund',
+            'kasir_settings',
         ];
 
         $this->assertSame($expectedKeys, MenuDefinition::keys());
-        $this->assertCount(24, MenuDefinition::keys());
+        $this->assertCount(30, MenuDefinition::keys());
     }
 
     public function test_catalog_metadata_continues_sort_order_and_grouping(): void
@@ -75,12 +79,12 @@ class RbacAiActionsCatalogTest extends TestCase
         $this->assertSame(24, $catalog['supply_chain']['sort']);
     }
 
-    public function test_seeder_creates_twenty_four_menus_and_eighty_nine_cells(): void
+    public function test_seeder_persists_the_catalog_and_named_defaults(): void
     {
         $this->seed(RbacMatrixSeeder::class);
 
-        $this->assertSame(24, MenuDefinition::count());
-        $this->assertSame(89, RoleMenuAccess::where('level', '!=', 'none')->count());
+        $this->assertSame(30, MenuDefinition::count());
+        $this->assertSame(RbacMatrixSeeder::expectedNonNoneCount(), RoleMenuAccess::where('level', '!=', 'none')->count());
     }
 
     public function test_default_access_levels_for_new_menus(): void
@@ -114,7 +118,7 @@ class RbacAiActionsCatalogTest extends TestCase
         );
     }
 
-    public function test_matrix_endpoint_exposes_twenty_four_keys_per_role(): void
+    public function test_matrix_endpoint_exposes_full_catalog_per_role(): void
     {
         $admin = User::factory()->admin()->create();
         $token = 'Bearer ' . app(AuthService::class)->createToken($admin)['token'];
@@ -124,7 +128,7 @@ class RbacAiActionsCatalogTest extends TestCase
             ->assertOk();
 
         foreach ($response->json('data') as $role => $map) {
-            $this->assertCount(24, $map, "role {$role} should expose 24 menu keys");
+            $this->assertSame(MenuDefinition::keys(), array_keys($map), $role);
         }
 
         $this->assertSame('edit', $response->json('data.platform_owner.ai_actions'));
@@ -144,8 +148,7 @@ class RbacAiActionsCatalogTest extends TestCase
         $menus = MenuDefinition::count();
         $cells = RoleMenuAccess::count();
 
-        // updateOrCreate must repair an existing row, not merely avoid adding
-        // duplicates. Mutate a Phase 9 grant before running the seeder again.
+        // T2 leaves the existing Phase 9 seeder behavior unchanged.
         RoleMenuAccess::where('role', 'platform_owner')
             ->where('menu_key', 'ai_actions')
             ->update(['level' => 'read']);

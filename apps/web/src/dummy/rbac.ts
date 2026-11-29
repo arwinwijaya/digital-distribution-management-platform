@@ -37,6 +37,12 @@ export const MENU_KEYS = [
   'ai_actions',
   'ai_experiments',
   'supply_chain',
+  'invoice_template',
+  'kasir',
+  'kasir_discount',
+  'kasir_verify',
+  'kasir_refund',
+  'kasir_settings',
 ] as const;
 
 export type MenuKey = (typeof MENU_KEYS)[number];
@@ -56,9 +62,9 @@ export type RbacRole = (typeof ROLES)[number];
 
 /**
  * Raw default matrix keyed by menu → role → level. Only non-`none` cells are
- * present. Mirrors `RbacMatrixSeeder::MATRIX` verbatim.
+ * present. Mirrors the default grants in `RbacMatrixSeeder`.
  */
-export const DUMMY_RBAC_MATRIX: Record<string, Partial<Record<RbacRole, RbacLevel>>> = {
+export const DUMMY_RBAC_MATRIX: Record<MenuKey, Partial<Record<RbacRole, RbacLevel>>> = {
   dashboard: {
     platform_owner: 'edit', admin: 'edit', outlet: 'edit',
     supplier: 'edit', sales: 'edit', driver: 'edit', finance: 'read',
@@ -136,10 +142,28 @@ export const DUMMY_RBAC_MATRIX: Record<string, Partial<Record<RbacRole, RbacLeve
   ai_actions: {
     platform_owner: 'edit', admin: 'edit',
   },
+  ai_experiments: {
+    platform_owner: 'edit', admin: 'edit',
+  },
   supply_chain: {
     platform_owner: 'edit', admin: 'edit',
   },
-  ai_experiments: {
+  invoice_template: {
+    admin: 'edit', finance: 'read',
+  },
+  kasir: {
+    platform_owner: 'edit', admin: 'edit', finance: 'read',
+  },
+  kasir_discount: {
+    platform_owner: 'edit', admin: 'edit',
+  },
+  kasir_verify: {
+    platform_owner: 'edit', admin: 'edit',
+  },
+  kasir_refund: {
+    platform_owner: 'edit', admin: 'edit',
+  },
+  kasir_settings: {
     platform_owner: 'edit', admin: 'edit',
   },
 };
@@ -153,7 +177,7 @@ const NONE_MAP: Record<MenuKey, RbacLevel> = MENU_KEYS.reduce(
 );
 
 /**
- * Resolve the 24-key level map for a role. Unknown / null roles fall back to
+ * Resolve the full catalog level map for a role. Unknown / null roles fall back to
  * an all-`none` map (matching the middleware's "missing row → none" rule).
  */
 export function getDummyMatrix(role: string | null): Record<MenuKey, RbacLevel> {

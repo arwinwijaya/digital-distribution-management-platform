@@ -13,11 +13,11 @@ use Illuminate\Database\Seeder;
  * ("Default Matrix (Seed)"), plus the `worktree` menu added during planning
  * (spec listed 18 menus; the app had 19), plus the Phase 8 field-operations
  * menus `field_ops` + `driver_roster`, plus the Phase 9 `ai_actions` +
- * `supply_chain` menus (24 menus x 7 roles = 89 non-none cells).
+ * `ai_experiments` and `supply_chain` menus, invoice templates, and Kasir POS.
  *
- * Only non-`none` cells are persisted; a missing row is interpreted as `none`
- * by the Rbac middleware and by RbacMatrixService. Fully idempotent via
- * updateOrCreate, so `php artisan db:seed` can be re-run safely.
+ * Defaults include only non-`none` cells. A missing row is interpreted as
+ * `none` by the Rbac middleware and RbacMatrixService. POS defaults are only
+ * seeded for new menu keys so existing POS grants and revocations survive.
  */
 class RbacMatrixSeeder extends Seeder
 {
@@ -118,26 +118,63 @@ class RbacMatrixSeeder extends Seeder
         ],
     ];
 
+    // Finance may read the base history only; granular access is owner/admin.
+    private const POS_MATRIX = [
+        'kasir' => [
+            'platform_owner' => 'edit', 'admin' => 'edit', 'finance' => 'read',
+        ],
+        'kasir_discount' => [
+            'platform_owner' => 'edit', 'admin' => 'edit',
+        ],
+        'kasir_verify' => [
+            'platform_owner' => 'edit', 'admin' => 'edit',
+        ],
+        'kasir_refund' => [
+            'platform_owner' => 'edit', 'admin' => 'edit',
+        ],
+        'kasir_settings' => [
+            'platform_owner' => 'edit', 'admin' => 'edit',
+        ],
+    ];
+
+    /** Expected count is derived from named defaults, avoiding stale totals. */
+    public static function expectedNonNoneCount(): int
+    {
+        return array_sum(array_map('count', self::MATRIX + self::POS_MATRIX));
+    }
+
     public function run(): void
     {
         foreach (MenuDefinition::CATALOG as $menu) {
-            MenuDefinition::updateOrCreate(
-                ['key' => $menu['key']],
-                [
-                    'label' => $menu['label'],
-                    'group' => $menu['group'],
-                    'sort_order' => $menu['sort'],
-                ],
-            );
-        }
+            $key = $menu['key'];
+            $metadata = [
+                'label' => $menu['label'],
+                'group' => $menu['group'],
+                'sort_order' => $menu['sort'],
+            ];
 
-        foreach (self::MATRIX as $menuKey => $roles) {
-            foreach ($roles as $role => $level) {
-                RoleMenuAccess::updateOrCreate(
-                    ['role' => $role, 'menu_key' => $menuKey],
-                    ['level' => $level],
-                );
+            if (isset(self::POS_MATRIX[$key])) {
+                $definition = MenuDefinition::firstOrCreate(['key' => $key], $metadata);
+                if ($definition->wasRecentlyCreated) {
+                    $this->seedLevels($key, self::POS_MATRIX[$key]);
+                }
+
+                continue;
             }
+
+            MenuDefinition::updateOrCreate(['key' => $key], $metadata);
+            $this->seedLevels($key, self::MATRIX[$key]);
+        }
+    }
+
+    /** @param array<string, string> $roles */
+    private function seedLevels(string $menuKey, array $roles): void
+    {
+        foreach ($roles as $role => $level) {
+            RoleMenuAccess::updateOrCreate(
+                ['role' => $role, 'menu_key' => $menuKey],
+                ['level' => $level],
+            );
         }
     }
 }

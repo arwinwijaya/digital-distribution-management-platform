@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Builder;
  * is case-sensitive on both supported engines (SQLite BINARY / PostgreSQL
  * deterministic collation). Edge whitespace is stripped; empty input never
  * triggers a lookup. Products that fail Product::isPurchasable() are never
- * returned as addable.
+ * returned as addable. Name search filters by purchasability in SQL before
+ * the choice cap and reports `total`/`truncated` so a capped list is never
+ * mistaken for the complete set.
  */
 class PosLookupService
 {
@@ -23,7 +25,7 @@ class PosLookupService
     public const CHOICE_LIMIT = 20;
 
     /**
-     * @return array{status: string, match: ?string, product: ?Product, choices: array<int, Product>}
+     * @return array{status: string, match: ?string, product: ?Product, choices: array<int, Product>, total: int, truncated: bool}
      */
     public function lookup(?string $rawCode): array
     {
@@ -46,31 +48,34 @@ class PosLookupService
     private function byName(string $code): array
     {
         $escaped = addcslashes($code, '\%_');
-        $matches = $this->products()
-            ->whereRaw("LOWER(name) LIKE LOWER(?) ESCAPE '\'", ['%'.$escaped.'%'])
-            ->orderBy('id')
+        $matching = fn (): Builder => $this->products()
+            ->whereRaw("LOWER(products.name) LIKE LOWER(?) ESCAPE '\'", ['%'.$escaped.'%']);
+
+        // Purchasability is applied in SQL (same semantics as isPurchasable())
+        // BEFORE the choice cap, so unpurchasable rows can never crowd out
+        // purchasable ones.
+        $total = $matching()->purchasable()->count();
+        if ($total === 0) {
+            // "unavailable" only when something matches but none is purchasable.
+            return $this->result($matching()->exists() ? 'unavailable' : 'not_found');
+        }
+
+        $purchasable = $matching()->purchasable()
+            ->orderBy('products.id')
             ->limit(self::CHOICE_LIMIT)
             ->get();
 
-        if ($matches->isEmpty()) {
-            return $this->result('not_found');
-        }
-
-        $purchasable = $matches->filter(fn (Product $product) => $product->isPurchasable())->values();
-        if ($purchasable->isEmpty()) {
-            return $this->result('unavailable');
-        }
-
         // A single purchasable name match is unambiguous; several are choices.
-        return $purchasable->count() === 1
-            ? $this->result('found', 'name', $purchasable->first())
-            : $this->result('choices', 'name', null, $purchasable->all());
+        // When more than CHOICE_LIMIT match, `truncated` makes the partial set explicit.
+        return $total === 1
+            ? $this->result('found', 'name', $purchasable->first(), [], 1)
+            : $this->result('choices', 'name', null, $purchasable->all(), $total);
     }
 
     private function single(string $match, Product $product): array
     {
         return $product->isPurchasable()
-            ? $this->result('found', $match, $product)
+            ? $this->result('found', $match, $product, [], 1)
             : $this->result('unavailable');
     }
 
@@ -81,10 +86,17 @@ class PosLookupService
 
     /**
      * @param  array<int, Product>  $choices
-     * @return array{status: string, match: ?string, product: ?Product, choices: array<int, Product>}
+     * @return array{status: string, match: ?string, product: ?Product, choices: array<int, Product>, total: int, truncated: bool}
      */
-    private function result(string $status, ?string $match = null, ?Product $product = null, array $choices = []): array
+    private function result(string $status, ?string $match = null, ?Product $product = null, array $choices = [], int $total = 0): array
     {
-        return ['status' => $status, 'match' => $match, 'product' => $product, 'choices' => $choices];
+        return [
+            'status' => $status,
+            'match' => $match,
+            'product' => $product,
+            'choices' => $choices,
+            'total' => $total,
+            'truncated' => $total > count($choices) + ($product !== null ? 1 : 0),
+        ];
     }
 }

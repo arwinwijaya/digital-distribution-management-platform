@@ -30,6 +30,15 @@ class Product extends Model
     ];
 
     /**
+     * POS barcode is not part of the B2B/general product contract. It is hidden
+     * from default serialization (attributesToArray/toArray/toJson); admin and
+     * POS endpoints expose it explicitly by reading the attribute.
+     *
+     * @var array<int, string>
+     */
+    protected $hidden = ['barcode'];
+
+    /**
      * Strip only edge whitespace from an opaque POS lookup code or barcode.
      */
     public static function normalizeCode(?string $code): ?string

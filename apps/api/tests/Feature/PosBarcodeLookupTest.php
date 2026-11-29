@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Services\AuthService;
+use App\Services\PosLookupService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -92,6 +93,57 @@ class PosBarcodeLookupTest extends TestCase
         ]);
     }
 
+    public function test_pos_spec_04_name_cap_filters_unpurchasable_matches_before_applying_limit(): void
+    {
+        for ($i = 0; $i < 21; $i++) {
+            Product::factory()->create(['name' => 'Rare cacao '.$i, 'is_active' => false]);
+        }
+        $active = Product::factory()->create(['name' => 'Rare cacao active']);
+
+        $this->auth($this->token())->getJson('/api/pos/lookup?code=Rare%20cacao')
+            ->assertOk()->assertJsonPath('data.product.id', $active->id)
+            ->assertJsonPath('data.choices', []);
+    }
+
+    public function test_pos_spec_04_name_search_distinguishes_unavailable_from_not_found_and_exact_codes_stay_unavailable(): void
+    {
+        $token = $this->token();
+        Product::factory()->create(['name' => 'Only dormant', 'sku' => 'DORM-SKU', 'barcode' => 'DORM-BAR', 'is_active' => false]);
+
+        $this->auth($token)->getJson('/api/pos/lookup?code=dormant')
+            ->assertUnprocessable()->assertJsonPath('message', 'Produk tidak tersedia');
+        $this->auth($token)->getJson('/api/pos/lookup?code=DORM-SKU')
+            ->assertUnprocessable()->assertJsonPath('message', 'Produk tidak tersedia');
+        $this->auth($token)->getJson('/api/pos/lookup?code=DORM-BAR')
+            ->assertUnprocessable()->assertJsonPath('message', 'Produk tidak tersedia');
+        $this->auth($token)->getJson('/api/pos/lookup?code=nothing-matches-this')
+            ->assertNotFound()->assertJsonPath('message', 'Produk tidak ditemukan');
+    }
+
+    public function test_pos_spec_67_truncation_is_explicit_when_name_choices_exceed_cap(): void
+    {
+        Product::factory()->count(21)->sequence(fn ($sequence) => ['name' => 'Cap mango '.$sequence->index])->create();
+
+        $this->auth($this->token())->getJson('/api/pos/lookup?code=Cap%20mango')
+            ->assertOk()->assertJsonCount(PosLookupService::CHOICE_LIMIT, 'data.choices')
+            ->assertJsonPath('data.truncated', true)
+            ->assertJsonPath('data.total', 21);
+    }
+
+    public function test_pos_spec_67_purchasability_scope_matches_canonical_instance_check(): void
+    {
+        $inactive = Product::factory()->create(['is_active' => false]);
+        $active = Product::factory()->create();
+        $inactiveSupplier = Supplier::factory()->create(['subscription_status' => 'inactive']);
+        $supplierProduct = Product::factory()->create(['supplier_id' => $inactiveSupplier->id, 'is_active' => true]);
+        $ids = Product::purchasable()->pluck('products.id')->all();
+
+        $this->assertSame([$active->id], $ids);
+        foreach ([$inactive, $active, $supplierProduct] as $product) {
+            $this->assertSame(in_array($product->id, $ids, true), $product->isPurchasable());
+        }
+    }
+
     public function test_pos_spec_67_exact_barcode_beats_sku_and_name_ambiguity_returns_choices(): void
     {
         $token = $this->token();
@@ -163,5 +215,29 @@ class PosBarcodeLookupTest extends TestCase
             $this->auth($this->token($role))->getJson('/api/pos/lookup?code=555')->assertOk();
         }
         $this->assertFalse(config('pos.writes_enabled'));
+    }
+
+    public function test_pos_spec_67_barcode_is_not_exposed_to_b2b_catalog_or_other_non_admin_product_payloads(): void
+    {
+        $supplier = Supplier::factory()->create(['subscription_status' => 'active']);
+        $product = Product::factory()->create(['supplier_id' => $supplier->id, 'barcode' => '0001234', 'stock_quantity' => 50]);
+
+        foreach (['outlet', 'admin'] as $role) {
+            $catalog = $this->auth($this->token($role))->getJson('/api/products')->assertOk();
+            $this->assertNotEmpty($catalog->json('data'));
+            $this->assertStringNotContainsString('0001234', $catalog->getContent());
+            $this->assertArrayNotHasKey('barcode', $catalog->json('data.0'));
+        }
+        $this->assertArrayNotHasKey('barcode', $product->attributesToArray());
+        $this->assertArrayNotHasKey('barcode', $product->toArray());
+        $this->assertStringNotContainsString('barcode', $product->toJson());
+
+        $marketplace = $this->auth($this->token('outlet'))->getJson('/api/marketplace/products')->assertOk();
+        $this->assertNotEmpty($marketplace->json('data'));
+        $this->assertStringNotContainsString('barcode', $marketplace->getContent());
+
+        // Admin management endpoints still read back the stored value (pos_spec_65).
+        $this->auth($this->token())->patchJson("/api/admin/products/{$product->id}/details", ['category' => 'x'])
+            ->assertOk()->assertJsonPath('data.barcode', '0001234');
     }
 }

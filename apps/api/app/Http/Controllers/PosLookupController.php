@@ -32,6 +32,8 @@ class PosLookupController extends Controller
                 'match' => $result['match'],
                 'product' => $result['product'] ? $this->format($result['product']) : null,
                 'choices' => array_map(fn (Product $p) => $this->format($p), $result['choices']),
+                'total' => $result['total'],
+                'truncated' => $result['truncated'],
             ],
         ]);
     }

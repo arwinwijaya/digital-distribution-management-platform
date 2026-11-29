@@ -1,0 +1,265 @@
+diff --git a/apps/api/app/Console/Commands/ProvisionPosSeller.php b/apps/api/app/Console/Commands/ProvisionPosSeller.php
+new file mode 100644
+index 0000000..6d9ba6b
+--- /dev/null
++++ b/apps/api/app/Console/Commands/ProvisionPosSeller.php
+@@ -0,0 +1,66 @@
++<?php
++
++namespace App\Console\Commands;
++
++use App\Models\Outlet;
++use Illuminate\Console\Command;
++use Illuminate\Support\Facades\DB;
++use RuntimeException;
++
++/**
++ * Idempotently provisions the technical POS seller outlet. It has no
++ * territory, no real phone (reserved placeholder), is inactive so legacy
++ * "active outlet" aggregates skip it, and is registered in the restrictive
++ * `pos_seller_outlets` table. Safe to re-run.
++ */
++class ProvisionPosSeller extends Command
++{
++    protected $signature = 'pos:provision-seller {--name=Kasir POS (Technical Seller) : Display name used only when the seller is first created}';
++
++    protected $description = 'Create or verify the protected technical POS seller outlet (idempotent)';
++
++    public function handle(): int
++    {
++        $outlet = DB::transaction(fn (): Outlet => $this->provision());
++
++        $this->info("Technical POS seller outlet #{$outlet->id} is provisioned.");
++
++        return self::SUCCESS;
++    }
++
++    private function provision(): Outlet
++    {
++        $registeredId = DB::table('pos_seller_outlets')->value('outlet_id');
++        if ($registeredId !== null) {
++            $outlet = Outlet::query()->whereKey($registeredId)->lockForUpdate()->firstOrFail();
++            if (! $outlet->is_pos_seller || $outlet->territory_id !== null) {
++                $outlet->forceFill(['is_pos_seller' => true, 'territory_id' => null])->save();
++            }
++
++            return $outlet;
++        }
++
++        $canonical = Outlet::canonicalizePhone(Outlet::POS_SELLER_PLACEHOLDER_PHONE);
++        if (Outlet::query()->where('canonical_phone', $canonical)->exists()) {
++            throw new RuntimeException('The reserved POS seller placeholder phone is already used by an unregistered outlet.');
++        }
++
++        $outlet = new Outlet([
++            'name' => (string) $this->option('name'),
++            'phone' => Outlet::POS_SELLER_PLACEHOLDER_PHONE,
++            'address' => '-',
++            'city' => '-',
++            'district' => '-',
++            'is_active' => false,
++        ]);
++        $outlet->forceFill(['is_pos_seller' => true, 'territory_id' => null])->save();
++
++        DB::table('pos_seller_outlets')->insert([
++            'outlet_id' => $outlet->id,
++            'created_at' => now(),
++            'updated_at' => now(),
++        ]);
++
++        return $outlet;
++    }
++}
+diff --git a/apps/api/app/Rules/NonTechnicalOutlet.php b/apps/api/app/Rules/NonTechnicalOutlet.php
+new file mode 100644
+index 0000000..f2e5798
+--- /dev/null
++++ b/apps/api/app/Rules/NonTechnicalOutlet.php
+@@ -0,0 +1,27 @@
++<?php
++
++namespace App\Rules;
++
++use App\Models\Outlet;
++use Closure;
++use Illuminate\Contracts\Validation\ValidationRule;
++
++/**
++ * Accepts only an existing, non-technical (buyer) outlet id. The technical POS
++ * seller is infrastructure and must never be selected as a buyer, credit,
++ * recommendation, territory or measurement subject. Pair with `exists:outlets,id`
++ * for the "does not exist" message; this rule only rejects the seller.
++ */
++class NonTechnicalOutlet implements ValidationRule
++{
++    public function validate(string $attribute, mixed $value, Closure $fail): void
++    {
++        if (! is_scalar($value)) {
++            return;
++        }
++
++        if (Outlet::query()->posSeller()->whereKey($value)->exists()) {
++            $fail('The selected outlet does not exist.');
++        }
++    }
++}
+diff --git a/apps/api/database/migrations/2026_11_29_000003_protect_pos_seller.php b/apps/api/database/migrations/2026_11_29_000003_protect_pos_seller.php
+new file mode 100644
+index 0000000..4377f51
+--- /dev/null
++++ b/apps/api/database/migrations/2026_11_29_000003_protect_pos_seller.php
+@@ -0,0 +1,39 @@
++<?php
++
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Database\Schema\Blueprint;
++use Illuminate\Support\Facades\DB;
++use Illuminate\Support\Facades\Schema;
++
++/**
++ * Registers the single technical POS seller outlet with a restrictive foreign
++ * key. Ordinary B2B outlet cascades are untouched: only an outlet that has a
++ * row in this registry cannot be deleted (Eloquent, query builder or raw SQL),
++ * on both SQLite and PostgreSQL, without triggers.
++ */
++return new class extends Migration
++{
++    public function up(): void
++    {
++        Schema::create('pos_seller_outlets', function (Blueprint $table): void {
++            $table->id();
++            // Constant, unique marker: at most one technical seller is registered.
++            $table->string('singleton', 1)->default('x')->unique();
++            $table->foreignId('outlet_id')->unique()->constrained()->restrictOnDelete();
++            $table->timestamps();
++        });
++    }
++
++    public function down(): void
++    {
++        // Dropping the registry would silently lift deletion protection from a
++        // seller that owns POS ledger history. Refuse rather than discard it.
++        $registered = DB::table('pos_seller_outlets')->exists();
++        $flagged = DB::table('outlets')->where('is_pos_seller', true)->exists();
++        if ($registered || $flagged) {
++            throw new LogicException('The technical POS seller is registered and owns POS history; rollback is refused. Disable POS writes instead.');
++        }
++
++        Schema::dropIfExists('pos_seller_outlets');
++    }
++};
+diff --git a/apps/api/tests/Feature/PosTechnicalOutletTest.php b/apps/api/tests/Feature/PosTechnicalOutletTest.php
+new file mode 100644
+index 0000000..64bb01b
+--- /dev/null
++++ b/apps/api/tests/Feature/PosTechnicalOutletTest.php
+@@ -0,0 +1,109 @@
++<?php
++
++namespace Tests\Feature;
++
++use App\Models\Invoice;
++use App\Models\Order;
++use App\Models\Outlet;
++use App\Models\Payment;
++use App\Models\User;
++use App\Services\AuthService;
++use Illuminate\Database\QueryException;
++use Illuminate\Support\Facades\Schema;
++use LogicException;
++use Illuminate\Foundation\Testing\RefreshDatabase;
++use Illuminate\Support\Facades\DB;
++use Tests\TestCase;
++
++class PosTechnicalOutletTest extends TestCase
++{
++    use RefreshDatabase;
++
++    private function outlet(string $name): Outlet
++    {
++        static $next = 8000000000;
++        return Outlet::factory()->create(['name' => $name, 'phone' => '+'.$next++]);
++    }
++
++    private function adminRequest(User $admin): static
++    {
++        return $this->withHeader('Authorization', 'Bearer '.app(AuthService::class)->createToken($admin)['token']);
++    }
++
++    private function sellerWithLedger(): array
++    {
++        $seller = $this->outlet('Technical POS seller');
++        $seller->is_pos_seller = true;
++        $seller->save();
++        if (Schema::hasTable('pos_seller_outlets')) {
++            DB::table('pos_seller_outlets')->insert(['outlet_id' => $seller->id]);
++        }
++        $order = Order::create(['order_id' => 'POS-56-'.uniqid(), 'outlet_id' => $seller->id, 'status' => 'Delivered', 'total_amount' => 500, 'paid_amount' => 500, 'idempotency_key' => uniqid('pos-')]);
++        DB::table('orders')->where('id', $order->id)->update(['source' => 'pos']);
++        $invoice = Invoice::create(['order_id' => $order->id, 'outlet_id' => $seller->id, 'invoice_number' => 'POS-INV-'.uniqid(), 'issue_date' => now()->toDateString(), 'due_date' => now()->toDateString(), 'total_amount' => 500, 'paid_amount' => 500, 'balance_amount' => 0, 'status' => Invoice::PAID]);
++        DB::table('invoices')->where('id', $invoice->id)->update(['source' => 'pos']);
++        $payment = Payment::create(['order_id' => $order->id, 'outlet_id' => $seller->id, 'amount' => 500, 'payment_method' => 'cash', 'status' => 'completed', 'idempotency_key' => uniqid('pay-')]);
++        return [$seller, $order, $invoice, $payment];
++    }
++
++    private function snapshot(Outlet $seller): string
++    {
++        return json_encode([
++            'seller' => DB::table('outlets')->where('id', $seller->id)->first(),
++            'orders' => DB::table('orders')->where('outlet_id', $seller->id)->orderBy('id')->get()->toArray(),
++            'invoices' => DB::table('invoices')->where('outlet_id', $seller->id)->orderBy('id')->get()->toArray(),
++            'payments' => DB::table('payments')->where('outlet_id', $seller->id)->orderBy('id')->get()->toArray(),
++        ], JSON_THROW_ON_ERROR);
++    }
++
++    public function test_pos_spec_56_selector_excludes_technical_seller_but_keeps_ordinary_outlet(): void
++    {
++        [$seller] = $this->sellerWithLedger();
++        $ordinary = $this->outlet('Ordinary B2B outlet');
++        $admin = User::factory()->admin()->create();
++        $response = $this->adminRequest($admin)->getJson('/api/admin/outlets');
++        $response->assertOk();
++        $this->assertContains($ordinary->id, collect($response->json('data'))->pluck('id')->all());
++        $this->assertNotContains($seller->id, collect($response->json('data'))->pluck('id')->all());
++        $this->assertSame([$ordinary->id], Outlet::nonTechnical()->pluck('id')->all());
++    }
++
++    public function test_pos_spec_56_model_delete_rejects_registered_seller_without_changing_ledger(): void
++    {
++        [$seller] = $this->sellerWithLedger();
++        $before = $this->snapshot($seller);
++        $rejection = null;
++        try {
++            DB::transaction(fn () => $seller->delete());
++        } catch (LogicException $exception) {
++            $rejection = $exception;
++        }
++        $this->assertSame($before, $this->snapshot($seller), 'Eloquent deletion changed the seller ledger.');
++        $this->assertInstanceOf(LogicException::class, $rejection);
++    }
++
++    public function test_pos_spec_56_raw_delete_restricts_registered_seller_and_preserves_ledger(): void
++    {
++        [$seller] = $this->sellerWithLedger();
++        $before = $this->snapshot($seller);
++        // A savepoint is required after a rejected statement on PostgreSQL.
++        $rejection = null;
++        try {
++            DB::transaction(fn () => DB::table('outlets')->where('id', $seller->id)->delete());
++        } catch (QueryException $exception) {
++            $rejection = $exception;
++        }
++        $this->assertSame($before, $this->snapshot($seller), 'SQL deletion changed the seller ledger.');
++        $this->assertInstanceOf(QueryException::class, $rejection);
++        $this->assertContains($rejection->errorInfo[0], ['23000', '23503']);
++    }
++
++    public function test_pos_spec_56_ordinary_b2b_outlet_delete_keeps_existing_cascade_behavior(): void
++    {
++        $ordinary = $this->outlet('Ordinary');
++        $order = Order::create(['order_id' => 'B2B-56-'.uniqid(), 'outlet_id' => $ordinary->id, 'status' => 'New', 'total_amount' => 1, 'idempotency_key' => uniqid('b2b-')]);
++        $ordinary->delete();
++        $this->assertDatabaseMissing('outlets', ['id' => $ordinary->id]);
++        $this->assertDatabaseMissing('orders', ['id' => $order->id]);
++    }
++}

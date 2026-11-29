@@ -1,0 +1,252 @@
+{
+  "header": {
+    "plan_dir": "docs/pocket/plans/2026-11-29-kasir-pos-module",
+    "plan_type": "phased",
+    "status": "IN_PROGRESS",
+    "date_started": "2026-11-29",
+    "date_completed": null,
+    "baseline_sha": "4def63625788d571bdf7ea750f16fb258ea47e56",
+    "pipeline": 5,
+    "plan_file": "execution-plan/index.md"
+  },
+  "phases": [
+    {
+      "order": 1,
+      "file": "execution-plan/phase-1.md",
+      "status": "WAITING",
+      "tasks": [
+        {
+          "id": "T1",
+          "name": "Define additive POS foundation and server kill switch",
+          "status": "DONE",
+          "file": "execution-plan/tasks/T1-define-additive-pos-foundation-and-server-kill-switch.md",
+          "done_sha": "4def63625788d571bdf7ea750f16fb258ea47e56"
+        },
+        {
+          "id": "T2",
+          "name": "Synchronize Kasir RBAC catalog and navigation",
+          "status": "WAITING",
+          "depends": "T1",
+          "file": "execution-plan/tasks/T2-synchronize-kasir-rbac-catalog-and-navigation.md"
+        },
+        {
+          "id": "T3",
+          "name": "Guard B2B Order, invoice, payment, delivery and async mutation paths",
+          "status": "WAITING",
+          "depends": "T2",
+          "file": "execution-plan/tasks/T3-guard-b2b-order-invoice-payment-delivery-and-async-mutation-paths.md"
+        },
+        {
+          "id": "T4",
+          "name": "Protect the technical seller outlet across selectors, deletion and outlet logic",
+          "status": "WAITING",
+          "depends": "T2",
+          "file": "execution-plan/tasks/T4-protect-the-technical-seller-outlet-across-selectors-deletion-and-outlet-logic.md"
+        },
+        {
+          "id": "T13",
+          "name": "Add POS barcode persistence, uniqueness and deterministic lookup",
+          "status": "WAITING",
+          "depends": "T1",
+          "file": "execution-plan/tasks/T13-add-pos-barcode-persistence-uniqueness-and-deterministic-lookup.md"
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "file": "execution-plan/phase-2.md",
+      "status": "WAITING",
+      "tasks": [
+        {
+          "id": "T5",
+          "name": "Isolate POS in dashboard aggregates and add additive source split",
+          "status": "WAITING",
+          "depends": "T3,T4",
+          "file": "execution-plan/tasks/T5-isolate-pos-in-dashboard-aggregates-and-add-additive-source-split.md"
+        },
+        {
+          "id": "T6",
+          "name": "Exclude POS invoices from receivables and collection metrics",
+          "status": "WAITING",
+          "depends": "T3",
+          "file": "execution-plan/tasks/T6-exclude-pos-invoices-from-receivables-and-collection-metrics.md"
+        },
+        {
+          "id": "T7",
+          "name": "Filter geographic and outlet-scoring analytics from POS",
+          "status": "WAITING",
+          "depends": "T4",
+          "file": "execution-plan/tasks/T7-filter-geographic-and-outlet-scoring-analytics-from-pos.md"
+        },
+        {
+          "id": "T8",
+          "name": "Exclude POS from sales-performance and outlet segmentation",
+          "status": "WAITING",
+          "depends": "T4",
+          "file": "execution-plan/tasks/T8-exclude-pos-from-sales-performance-and-outlet-segmentation.md"
+        },
+        {
+          "id": "T9",
+          "name": "Exclude POS from forecast and recommendation projections",
+          "status": "WAITING",
+          "depends": "T4",
+          "file": "execution-plan/tasks/T9-exclude-pos-from-forecast-and-recommendation-projections.md"
+        }
+      ]
+    },
+    {
+      "order": 3,
+      "file": "execution-plan/phase-3.md",
+      "status": "WAITING",
+      "tasks": [
+        {
+          "id": "T10",
+          "name": "Exclude POS from measurement; preserve credit service",
+          "status": "WAITING",
+          "depends": "T4",
+          "file": "execution-plan/tasks/T10-exclude-pos-from-measurement-preserve-credit-service.md"
+        },
+        {
+          "id": "T11",
+          "name": "Preserve POS demand in global stock planning",
+          "status": "WAITING",
+          "depends": "T3",
+          "file": "execution-plan/tasks/T11-preserve-pos-demand-in-global-stock-planning.md"
+        },
+        {
+          "id": "T12",
+          "name": "Isolate reminders and outbound outlet broadcasts from POS",
+          "status": "WAITING",
+          "depends": "T3,T4",
+          "file": "execution-plan/tasks/T12-isolate-reminders-and-outbound-outlet-broadcasts-from-pos.md"
+        }
+      ]
+    },
+    {
+      "order": 4,
+      "file": "execution-plan/phase-4.md",
+      "status": "WAITING",
+      "tasks": [
+        {
+          "id": "T14",
+          "name": "Implement owned persisted holds and audited void",
+          "status": "WAITING",
+          "depends": "T13,T2,T5",
+          "file": "execution-plan/tasks/T14-implement-owned-persisted-holds-and-audited-void.md"
+        },
+        {
+          "id": "T15",
+          "name": "Implement atomic idempotent cash checkout and stock locking",
+          "status": "WAITING",
+          "depends": "T14,T11,T4",
+          "file": "execution-plan/tasks/T15-implement-atomic-idempotent-cash-checkout-and-stock-locking.md"
+        },
+        {
+          "id": "T16",
+          "name": "Add verified non-cash checkout and reusable-reference protection",
+          "status": "WAITING",
+          "depends": "T15,T2",
+          "file": "execution-plan/tasks/T16-add-verified-non-cash-checkout-and-reusable-reference-protection.md"
+        },
+        {
+          "id": "T17",
+          "name": "Implement POS walk-in and existing-outlet buyer metadata",
+          "status": "WAITING",
+          "depends": "T16,T4",
+          "file": "execution-plan/tasks/T17-implement-pos-walk-in-and-existing-outlet-buyer-metadata.md"
+        },
+        {
+          "id": "T18",
+          "name": "Build POS history, invoice access and browser-ready receipt/PDF",
+          "status": "WAITING",
+          "depends": "T17,T2",
+          "file": "execution-plan/tasks/T18-build-pos-history-invoice-access-and-browser-ready-receipt-pdf.md"
+        }
+      ]
+    },
+    {
+      "order": 5,
+      "file": "execution-plan/phase-5.md",
+      "status": "WAITING",
+      "tasks": [
+        {
+          "id": "T19",
+          "name": "Implement immutable full refund with audited restock",
+          "status": "WAITING",
+          "depends": "T18,T2",
+          "file": "execution-plan/tasks/T19-implement-immutable-full-refund-with-audited-restock.md"
+        },
+        {
+          "id": "T20",
+          "name": "Add client POS API contract and isolated in-memory dummy/live store",
+          "status": "WAITING",
+          "depends": "T18,T2",
+          "file": "execution-plan/tasks/T20-add-client-pos-api-contract-and-isolated-in-memory-dummy-live-store.md"
+        },
+        {
+          "id": "T21",
+          "name": "Build Kasir transaction entry, lookup, cart and discount UI",
+          "status": "WAITING",
+          "depends": "T20,T13,T16,T17,T2",
+          "file": "execution-plan/tasks/T21-build-kasir-transaction-entry-lookup-cart-and-discount-ui.md"
+        },
+        {
+          "id": "T22",
+          "name": "Build holds, history, refund and device settings screens",
+          "status": "WAITING",
+          "depends": "T21,T14,T18,T19,T2",
+          "file": "execution-plan/tasks/T22-build-holds-history-refund-and-device-settings-screens.md"
+        },
+        {
+          "id": "T23",
+          "name": "Implement deterministic USB HID/manual scan and safe optional camera",
+          "status": "WAITING",
+          "depends": "T21",
+          "file": "execution-plan/tasks/T23-implement-deterministic-usb-hid-manual-scan-and-safe-optional-camera.md"
+        },
+        {
+          "id": "T27",
+          "name": "Verify real refund-to-dashboard restatement",
+          "status": "WAITING",
+          "depends": "T5,T19",
+          "file": "execution-plan/tasks/T27-verify-real-refund-to-dashboard-restatement.md"
+        }
+      ]
+    },
+    {
+      "order": 6,
+      "file": "execution-plan/phase-6.md",
+      "status": "WAITING",
+      "tasks": [
+        {
+          "id": "T24",
+          "name": "Document future printer integration boundary",
+          "status": "WAITING",
+          "depends": "T22",
+          "file": "execution-plan/tasks/T24-document-future-printer-integration-boundary.md"
+        },
+        {
+          "id": "T25",
+          "name": "Add POS route/menu regression and parity verification",
+          "status": "WAITING",
+          "depends": "T21,T22,T23,T24",
+          "file": "execution-plan/tasks/T25-add-pos-route-menu-regression-and-parity-verification.md"
+        },
+        {
+          "id": "T26",
+          "name": "Prove POS concurrency, rollback and numbering on PostgreSQL",
+          "status": "WAITING",
+          "depends": "T15,T16,T19,T25",
+          "file": "execution-plan/tasks/T26-prove-pos-concurrency-rollback-and-numbering-on-postgresql.md"
+        },
+        {
+          "id": "T28",
+          "name": "Verify acceptance and report operator readiness",
+          "status": "WAITING",
+          "depends": "T26,T27,T5,T6,T7,T8,T9,T10,T11,T12,T18,T19,T25",
+          "file": "execution-plan/tasks/T28-verify-acceptance-and-report-operator-readiness.md"
+        }
+      ]
+    }
+  ]
+}

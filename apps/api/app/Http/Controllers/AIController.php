@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\RecommendationEvent;
+use App\Rules\NonTechnicalOutlet;
 use App\Services\ForecastService;
 use App\Services\Recommendation\RecommendationModelAdapter;
 use App\Services\RecommendationService;
@@ -24,7 +25,7 @@ class AIController extends Controller
     public function recommendations(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:10'],
         ]);
         $outletId = $this->resolveOutletId($request, $validated['outlet_id'] ?? null);
@@ -43,7 +44,7 @@ class AIController extends Controller
         }
 
         $validated = $request->validate([
-            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'limit' => ['sometimes', 'integer'],
         ]);
         $limit = (int) ($validated['limit'] ?? RecommendationService::DISCOVERY_DEFAULT_LIMIT);
@@ -169,7 +170,7 @@ class AIController extends Controller
     public function forecast(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'period' => ['required', 'string', 'in:daily,weekly,monthly'],
             'horizon' => ['required', 'integer', 'min:1', 'max:30'],
         ]);
@@ -184,7 +185,7 @@ class AIController extends Controller
     public function segmentation(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['sometimes', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
         ]);
         $user = $request->user();
         $requestedOutletId = isset($validated['outlet_id']) ? (int) $validated['outlet_id'] : null;

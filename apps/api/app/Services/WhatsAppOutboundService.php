@@ -223,6 +223,7 @@ class WhatsAppOutboundService
             ->pluck('orders.outlet_id');
 
         return Outlet::query()
+            ->nonTechnical()
             ->whereIn('id', $recentOutletIds)
             ->whereNotIn('id', $taintedOutletIds)
             ->orderBy('id')
@@ -313,6 +314,14 @@ class WhatsAppOutboundService
     /** @param array<int, array<string, mixed>>|null $catalog @return array{message: WhatsAppMessage, status: string} */
     private function deliver(WhatsAppMessage $message, ?array $catalog = null): array|WhatsAppMessage
     {
+        // The technical POS seller is never a message recipient. Refuse before
+        // claiming so no provider request can reach its reserved placeholder phone.
+        if ($message->outlet_id !== null && Outlet::query()->posSeller()->whereKey($message->outlet_id)->exists()) {
+            $message->update(['status' => 'failed', 'error' => 'The technical POS seller outlet is not a message recipient.']);
+
+            return $this->deliveryResult($message, $catalog);
+        }
+
         $claimed = $this->claimForDelivery($message);
         if (! $claimed) {
             return $this->deliveryResult($message, $catalog);

@@ -34,7 +34,7 @@ class AdminOutletController extends Controller
     {
         $this->authorization->assertAdmin($request->user());
 
-        $query = $this->applyListFilters(Outlet::query()->with('territory'), $request);
+        $query = $this->applyListFilters(Outlet::query()->nonTechnical()->with('territory'), $request);
 
         // Cursor-limit pagination
         $limit = min(max((int) $request->query('limit', 15), 1), 100);
@@ -157,7 +157,7 @@ class AdminOutletController extends Controller
     {
         $this->authorization->assertAdmin($request->user());
 
-        $outlet = Outlet::findOrFail($id);
+        $outlet = Outlet::nonTechnical()->findOrFail($id);
         $outlet->update($request->validated());
 
         return response()->json([
@@ -173,7 +173,7 @@ class AdminOutletController extends Controller
     {
         $this->authorization->assertAdmin($request->user());
 
-        $outlet = Outlet::findOrFail($outletId);
+        $outlet = Outlet::nonTechnical()->findOrFail($outletId);
 
         $limit = min(max((int) $request->query('limit', 15), 1), 100);
         $cursor = max((int) $request->query('cursor', 0), 0);
@@ -207,7 +207,7 @@ class AdminOutletController extends Controller
     {
         $this->authorization->assertAdmin($request->user());
 
-        $outlet = Outlet::findOrFail($outletId);
+        $outlet = Outlet::nonTechnical()->findOrFail($outletId);
 
         $totalOrders = Order::query()->where('outlet_id', $outlet->id)->count();
         $totalAmount = (float) Order::query()->where('outlet_id', $outlet->id)->sum('total_amount');

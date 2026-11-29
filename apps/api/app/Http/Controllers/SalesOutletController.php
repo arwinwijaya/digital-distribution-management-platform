@@ -35,6 +35,7 @@ class SalesOutletController extends Controller
         }
 
         $outlets = Outlet::active()
+            ->nonTechnical()
             ->inTerritory((int) $user->territory_id)
             ->select('id', 'name', 'category', 'city', 'district', 'territory_id')
             ->orderBy('name')

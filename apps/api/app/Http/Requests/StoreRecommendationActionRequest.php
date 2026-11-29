@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\NonTechnicalOutlet;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreRecommendationActionRequest extends FormRequest
@@ -16,7 +17,7 @@ class StoreRecommendationActionRequest extends FormRequest
     {
         return [
             'type'              => 'required|string|in:draft_order,draft_campaign',
-            'outlet_id'         => 'required|integer|exists:outlets,id',
+            'outlet_id'         => ['required', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'items'             => 'required|array|min:1',
             'items.*.product_id'=> 'required|integer|exists:products,id',
             'items.*.quantity'  => 'required|integer|min:1',

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Invoice;
 use App\Models\InvoiceReminder;
+use App\Models\Outlet;
 use Illuminate\Support\Carbon;
 
 final class InvoiceReminderCandidateSelector
@@ -21,6 +22,9 @@ final class InvoiceReminderCandidateSelector
         $candidates = Invoice::query()
             ->whereIn('status', [Invoice::UNPAID, Invoice::PARTIALLY_PAID])
             ->whereDate('due_date', '<=', $hMinusOneDate)
+            // The technical POS seller is never a reminder recipient. Full POS
+            // isolation (source=pos) is T12's slice; this only protects the phone.
+            ->whereNotIn('outlet_id', Outlet::query()->posSeller()->select('id'))
             ->orderBy('id')
             ->get();
 
@@ -39,7 +43,8 @@ final class InvoiceReminderCandidateSelector
 
     public function isEligible(Invoice $invoice): bool
     {
-        return in_array($invoice->status, [Invoice::UNPAID, Invoice::PARTIALLY_PAID], true);
+        return in_array($invoice->status, [Invoice::UNPAID, Invoice::PARTIALLY_PAID], true)
+            && ! Outlet::query()->posSeller()->whereKey($invoice->outlet_id)->exists();
     }
 
     /** @return array{event: string, event_date: string}|null */

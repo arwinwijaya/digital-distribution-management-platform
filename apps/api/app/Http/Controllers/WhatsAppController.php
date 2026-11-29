@@ -46,7 +46,7 @@ class WhatsAppController extends Controller
         $outlet = $user->outlet;
         if ($user->isAdmin()) {
             $phone = $request->string('phone')->toString();
-            $outlet = Outlet::where('canonical_phone', Outlet::canonicalizePhone($phone))->where('is_active', true)->first();
+            $outlet = Outlet::nonTechnical()->where('canonical_phone', Outlet::canonicalizePhone($phone))->where('is_active', true)->first();
         }
         if (! $outlet) {
             return response()->json(['status' => 'error', 'message' => 'A verified active outlet is required.'], 422);

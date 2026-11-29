@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\NonTechnicalOutlet;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreSalesOrderRequest extends FormRequest
@@ -46,7 +47,7 @@ class StoreSalesOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'outlet_id'      => 'required|integer|exists:outlets,id',
+            'outlet_id'      => ['required', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'items'          => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|distinct|exists:products,id',
             'items.*.quantity'   => 'required|integer|min:1',

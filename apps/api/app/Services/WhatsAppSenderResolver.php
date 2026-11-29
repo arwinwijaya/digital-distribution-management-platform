@@ -16,7 +16,7 @@ class WhatsAppSenderResolver
 
         // Compare both the canonical column and legacy raw values. This keeps
         // old conflicting rows visible as ambiguous instead of selecting one.
-        $matches = Outlet::query()->where('is_active', true)->get()->filter(
+        $matches = Outlet::query()->nonTechnical()->where('is_active', true)->get()->filter(
             fn (Outlet $outlet): bool => Outlet::canonicalizePhone((string) $outlet->phone) === $normalized
                 || (string) $outlet->canonical_phone === $normalized
         )->values();

@@ -7,11 +7,23 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
+use LogicException;
 
 class Outlet extends Model
 {
     public const DEFAULT_PAYMENT_TERM_DAYS = 7;
+
+    /**
+     * Reserved non-contact phone for the technical POS seller. `outlets.phone`
+     * is NOT NULL, UNIQUE and must contain digits, so the seller needs a value
+     * that passes the setter. +999 is an ITU-reserved, never-assigned country
+     * code, so this can never be a routable subscriber number. It is never a
+     * recipient: the seller is also inactive and excluded by nonTechnical().
+     */
+    public const POS_SELLER_PLACEHOLDER_PHONE = '+999000000001';
 
     /**
      * Allowed outlet category values.
@@ -66,6 +78,15 @@ class Outlet extends Model
             $outlet->category ??= 'lainnya';
             $outlet->score ??= 0;
         });
+
+        // Model-level guard: rejects before the restrictive FK on
+        // pos_seller_outlets can act (that FK remains the raw-SQL backstop).
+        // Ordinary outlets are untouched and keep their existing cascades.
+        static::deleting(function (Outlet $outlet): void {
+            if ($outlet->isTechnicalSeller()) {
+                throw new LogicException('The technical POS seller outlet cannot be deleted.');
+            }
+        });
     }
 
     /**
@@ -102,6 +123,17 @@ class Outlet extends Model
     public function scopeNonTechnical($query)
     {
         return $query->where('is_pos_seller', false);
+    }
+
+    public function isTechnicalSeller(): bool
+    {
+        if ($this->getAttribute('is_pos_seller')) {
+            return true;
+        }
+
+        return $this->exists
+            && Schema::hasTable('pos_seller_outlets')
+            && DB::table('pos_seller_outlets')->where('outlet_id', $this->getKey())->exists();
     }
 
     public function scopeInTerritory($query, ?int $territoryId)

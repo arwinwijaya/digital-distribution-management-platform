@@ -78,7 +78,7 @@ class TerritoryController extends Controller
         }
 
         $territory = Territory::findOrFail($territoryId);
-        $outlet = Outlet::findOrFail($request->validated('outlet_id'));
+        $outlet = Outlet::nonTechnical()->findOrFail($request->validated('outlet_id'));
         $outlet->update(['territory_id' => $territory->id]);
 
         return response()->json([

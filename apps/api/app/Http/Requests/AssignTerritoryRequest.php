@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\NonTechnicalOutlet;
 use Illuminate\Foundation\Http\FormRequest;
 
 class AssignTerritoryRequest extends FormRequest
@@ -14,7 +15,7 @@ class AssignTerritoryRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'outlet_id' => ['required', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['required', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
         ];
     }
 }

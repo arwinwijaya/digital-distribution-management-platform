@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\RecommendationEvent;
+use App\Rules\NonTechnicalOutlet;
 use App\Services\MeasurementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,7 +56,7 @@ class MeasurementController extends Controller
         $payload = $request->validate([
             'event_uuid' => ['required', 'string', 'max:128'],
             'event_type' => ['required', 'string', 'in:displayed,clicked,cart'],
-            'outlet_id' => ['required', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['required', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'product_id' => ['required', 'integer', 'exists:products,id'],
             'occurred_at' => ['required', 'date'],
         ]);

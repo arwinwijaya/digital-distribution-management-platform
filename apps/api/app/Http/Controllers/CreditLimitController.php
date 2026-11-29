@@ -19,7 +19,7 @@ class CreditLimitController extends Controller
     {
         $user = $request->user();
         if ($user->isAdmin()) {
-            $outlet = Outlet::findOrFail($outletId ?? abort(422, 'An outlet is required.'));
+            $outlet = Outlet::nonTechnical()->findOrFail($outletId ?? abort(422, 'An outlet is required.'));
         } else {
             $outlet = $user->outlet;
             if (!$outlet || ($outletId !== null && $outlet->id !== $outletId)) {
@@ -32,7 +32,7 @@ class CreditLimitController extends Controller
 
     public function update(SetCreditLimitRequest $request, int $outletId): JsonResponse
     {
-        $outlet = Outlet::findOrFail($outletId);
+        $outlet = Outlet::nonTechnical()->findOrFail($outletId);
         $limit = CreditLimit::updateOrCreate(
             ['outlet_id' => $outlet->id],
             ['limit_amount' => $request->validated('limit_amount')],

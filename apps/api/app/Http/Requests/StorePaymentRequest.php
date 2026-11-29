@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Exceptions\PosOrderNotB2bException;
 use App\Models\Order;
 use App\Services\FinanceAuthorizationService;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,6 +30,12 @@ class StorePaymentRequest extends FormRequest
                 $this->merge(['order_id' => $order->id]);
             }
         }
+    }
+
+    protected function passedValidation(): void
+    {
+        // Reject before the service takes locks and before the status gate.
+        PosOrderNotB2bException::assertB2bId($this->input('order_id'));
     }
 
     public function rules(): array

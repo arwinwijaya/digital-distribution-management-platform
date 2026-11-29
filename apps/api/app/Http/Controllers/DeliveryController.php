@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PosOrderNotB2bException;
 use App\Http\Requests\StoreDeliveryRequest;
 use App\Http\Requests\StoreLocationPingRequest;
 use App\Http\Requests\UpdateDeliveryStatusRequest;
@@ -51,6 +52,9 @@ class DeliveryController extends Controller
     {
         $validated = $request->validated();
         $actor = $request->user();
+
+        // Reject POS before any order/driver lock or delivery write.
+        PosOrderNotB2bException::assertB2bId($validated['order_id']);
 
         try {
             $delivery = DB::transaction(function () use ($validated, $actor): Delivery {
@@ -114,6 +118,8 @@ class DeliveryController extends Controller
     {
         $actor = $request->user();
         $data = $request->validated();
+        // A delivery on a POS order must never drive B2B state changes.
+        PosOrderNotB2bException::assertB2bId(Delivery::query()->whereKey($id)->value('order_id'));
         $delivery = DB::transaction(function () use ($id, $actor, $data): Delivery {
             $delivery = Delivery::lockForUpdate()->findOrFail($id);
             if (!$this->canMutate($actor, $delivery)) {

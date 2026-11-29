@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PosOrderNotB2bException;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Outlet;
@@ -73,11 +74,16 @@ class PaymentService
     private function lockOrderForPayment(int|string $orderId): Order
     {
         // Serialize payment updates with credit-consuming order submissions.
-        $orderOwner = Order::whereKey($orderId)->firstOrFail()->outlet_id;
-        Outlet::whereKey($orderOwner)->lockForUpdate()->firstOrFail();
+        $unlocked = Order::whereKey($orderId)->firstOrFail();
+        // Reject POS before the outlet or order lock, idempotency lookup or any write.
+        PosOrderNotB2bException::assertB2b($unlocked);
+        Outlet::whereKey($unlocked->outlet_id)->lockForUpdate()->firstOrFail();
 
         // The order lock makes the paid/remaining calculation safe for races.
-        return Order::lockForUpdate()->findOrFail($orderId);
+        $order = Order::lockForUpdate()->findOrFail($orderId);
+        PosOrderNotB2bException::assertB2b($order);
+
+        return $order;
     }
 
     private function findPaymentForUpdate(string $idempotencyKey): ?Payment

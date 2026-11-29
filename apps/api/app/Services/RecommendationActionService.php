@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Exceptions\PosOrderNotB2bException;
+use App\Models\Order;
 use App\Models\RecommendationAction;
 use App\Models\RecommendationActionEvent;
 use App\Models\Outlet;
@@ -317,6 +319,13 @@ class RecommendationActionService
         $outlet = Outlet::findOrFail($action->outlet_id);
         $validated = ['items' => $payload['items']];
         $orders = $this->orderCreationService ?? app(OrderCreationService::class);
+
+        // A replay identity resolving to a POS order must never be reused or
+        // reported as a B2B draft-order execution. Reject before any creation.
+        $existing = Order::query()->where('idempotency_key', $identity)->first();
+        if ($existing !== null) {
+            PosOrderNotB2bException::assertB2b($existing);
+        }
 
         // OrderCreationService runs in a nested transaction (savepoint).
         // On success, the order is committed. On ValidationException, the

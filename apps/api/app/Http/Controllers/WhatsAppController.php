@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PosOrderNotB2bException;
 use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\WhatsAppMessage;
@@ -68,6 +69,7 @@ class WhatsAppController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Only admins can send order notifications.'], 403);
         }
         $order = Order::with('outlet')->findOrFail($orderId);
+        PosOrderNotB2bException::assertB2b($order);
         if ($order->status !== 'Confirmed') {
             return response()->json([
                 'status' => 'error',

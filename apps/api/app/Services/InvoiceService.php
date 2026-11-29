@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PosOrderNotB2bException;
 use App\Models\Invoice;
 use App\Models\Order;
 use Illuminate\Support\Carbon;
@@ -56,8 +57,12 @@ class InvoiceService
      */
     public function cancelOrder(int $orderId): Invoice
     {
+        // Reject POS before the transaction locks any row.
+        PosOrderNotB2bException::assertB2bId($orderId);
+
         return DB::transaction(function () use ($orderId): Invoice {
             $order = Order::query()->lockForUpdate()->findOrFail($orderId);
+            PosOrderNotB2bException::assertB2b($order);
 
             // New orders have no invoice row yet. Transition order directly.
             $invoice = Invoice::query()

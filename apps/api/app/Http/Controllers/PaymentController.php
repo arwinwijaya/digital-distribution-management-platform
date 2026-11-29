@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePaymentRequest;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Services\FinanceAuthorizationService;
 use App\Services\PaymentService;
@@ -50,7 +51,10 @@ class PaymentController extends Controller
 
         $page = (int) $request->query('page', 1);
         $limit = (int) $request->query('limit', 25);
-        $query = Payment::with('order')->orderByDesc('created_at')->orderByDesc('id');
+        // POS payments belong to the POS ledger; scope before count/pagination.
+        $query = Payment::with('order')
+            ->whereHas('order', fn ($order) => $order->where('source', Order::SOURCE_B2B))
+            ->orderByDesc('created_at')->orderByDesc('id');
         if (!$isAdmin && !$isFinance) {
             $outlet = $user->outlet;
             if (!$outlet) {

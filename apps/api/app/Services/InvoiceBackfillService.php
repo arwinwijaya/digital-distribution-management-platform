@@ -85,7 +85,9 @@ class InvoiceBackfillService
 
     private function isEligible(Order $order): bool
     {
-        return in_array($order->status, self::ELIGIBLE_STATUSES, true);
+        // POS orders are settled in their own ledger; never invoice or rewrite them.
+        return $order->source === Order::SOURCE_B2B
+            && in_array($order->status, self::ELIGIBLE_STATUSES, true);
     }
 
     private function hasInvoiceNumberConflict(Order $order): bool

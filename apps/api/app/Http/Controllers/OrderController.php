@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PosOrderNotB2bException;
 use App\Http\Requests\StoreOrderRequest;
 use App\Models\Order;
+use App\Models\RoleMenuAccess;
+use App\Models\User;
 use App\Services\FinanceAuthorizationService;
 use App\Services\InvoiceService;
 use App\Services\OrderCreationService;
@@ -127,7 +130,8 @@ class OrderController extends Controller
     {
         [$limit, $cursor] = $this->listLimitAndCursor($request);
         [$sort, $direction] = $this->listSorting($request);
-        $query = Order::query()->with(['items.product']);
+        // POS rows never appear in the generic list; scope before count/pagination.
+        $query = Order::query()->where('source', Order::SOURCE_B2B)->with(['items.product']);
         app(OrderListFilters::class)->apply($query, $filters);
         $meta = array_merge(['limit' => $limit, 'cursor' => $cursor], ListQuery::meta((clone $query)->count()));
         $raw = $this->fetchOrderPage($query, $sort, $direction, $limit, $cursor);
@@ -169,6 +173,12 @@ class OrderController extends Controller
         $query = Order::with(['items.product', 'statusHistory']);
         $user = $request->user();
 
+        // POS orders are served only to Kasir history readers (S10 Rule 10.1).
+        // Additive: the B2B ownership scoping below is untouched.
+        if (Order::query()->whereKey($id)->value('source') === Order::SOURCE_POS) {
+            return $this->showPosOrder($user, $id);
+        }
+
         if (! $user->isAdmin()) {
             $outlet = $user->outlet;
             if (! $outlet) {
@@ -181,6 +191,22 @@ class OrderController extends Controller
         }
 
         $order = $query->findOrFail($id);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->formatOrderResponse($order, true),
+        ]);
+    }
+
+    private function showPosOrder(User $user, int $id): JsonResponse
+    {
+        $level = RoleMenuAccess::query()
+            ->where('role', $user->role)->where('menu_key', 'kasir')->value('level') ?? RoleMenuAccess::LEVEL_NONE;
+        if (RoleMenuAccess::rank($level) < RoleMenuAccess::rank(RoleMenuAccess::LEVEL_READ)) {
+            // Do not reveal that a POS record exists to users without kasir:read.
+            abort(404);
+        }
+        $order = Order::with(['items.product', 'statusHistory'])->findOrFail($id);
 
         return response()->json([
             'status' => 'success',
@@ -201,6 +227,9 @@ class OrderController extends Controller
                 'message' => 'Unauthorized. Only admins can approve orders.',
             ], 403);
         }
+
+        // Reject POS before the transaction takes any row lock or writes.
+        PosOrderNotB2bException::assertB2bId($id);
 
         [$order, $approved] = $this->runApprovalTransaction($id);
 
@@ -235,6 +264,7 @@ class OrderController extends Controller
             ConcurrencyTestBarrier::await('approval');
         }
         $order = Order::with('items.product')->lockForUpdate()->findOrFail($id);
+        PosOrderNotB2bException::assertB2b($order);
 
         if ($order->status === 'New') {
             $order->recordStatus('Confirmed', 'Order approved by admin');

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Outlet;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\AuthService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -81,6 +82,48 @@ class PosTechnicalOutletBoundaryTest extends TestCase
             ->postJson('/api/sales/visits', ['outlet_id' => $seller->id, 'visit_date' => '2026-11-29'])
             ->assertUnprocessable()->assertJsonValidationErrors('outlet_id');
         $this->assertDatabaseCount('sales_visits', 0);
+    }
+
+    #[DataProvider('malformedTechnicalOutletIds')]
+    public function test_pos_spec_56_sales_orders_validate_malformed_outlet_ids_without_database_errors(string $outletId): void
+    {
+        $product = Product::factory()->create();
+        $this->withUserToken(User::factory()->sales()->create())
+            ->postJson('/api/sales/orders', [
+                'outlet_id' => $outletId,
+                'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('outlet_id');
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public static function malformedTechnicalOutletIds(): array
+    {
+        return [
+            'non-integer text' => ['not-an-id'],
+            'decimal string' => ['1.5'],
+            'exponent string' => ['1e3'],
+            'integer overflow string' => ['9223372036854775808'],
+            'zero string' => ['0'],
+            'negative integer string' => ['-1'],
+            'large in-range integer string' => ['9223372036854775807'],
+        ];
+    }
+
+    public function test_pos_spec_56_sales_order_rejects_technical_seller_id_as_signed_integer_string(): void
+    {
+        $seller = $this->technicalSeller();
+        $product = Product::factory()->create();
+
+        $this->withUserToken(User::factory()->sales()->create())
+            ->postJson('/api/sales/orders', [
+                'outlet_id' => '+'.$seller->id,
+                'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.outlet_id.0', 'The selected outlet does not exist.');
+        $this->assertDatabaseCount('orders', 0);
     }
 
     public function test_pos_spec_56_sales_visit_accepts_and_persists_ordinary_outlet(): void

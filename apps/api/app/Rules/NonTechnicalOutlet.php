@@ -16,11 +16,13 @@ class NonTechnicalOutlet implements ValidationRule
 {
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (! is_scalar($value)) {
+        // Match Laravel's integer rule: malformed and overflowing IDs already fail validation.
+        $outletId = filter_var($value, FILTER_VALIDATE_INT);
+        if ($outletId === false) {
             return;
         }
 
-        if (Outlet::query()->posSeller()->whereKey($value)->exists()) {
+        if (Outlet::query()->posSeller()->whereKey($outletId)->exists()) {
             $fail('The selected outlet does not exist.');
         }
     }

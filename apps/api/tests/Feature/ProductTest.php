@@ -708,7 +708,7 @@ class ProductTest extends TestCase
         // Exact envelope field SET per row (adapter's AdminProduct contract);
         // attribute order follows the physical schema and is not part of it.
         $this->assertEqualsCanonicalizing(
-            ['id', 'supplier_id', 'name', 'description', 'price', 'sku', 'stock_quantity', 'category', 'is_active', 'created_at', 'updated_at', 'supplier'],
+            ['id', 'supplier_id', 'name', 'description', 'price', 'sku', 'barcode', 'stock_quantity', 'category', 'is_active', 'created_at', 'updated_at', 'supplier'],
             array_keys($rows->get('Active Minuman'))
         );
         $this->assertSame(

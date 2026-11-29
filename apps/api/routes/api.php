@@ -17,6 +17,7 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\OutletController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PosLookupController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\RecommendationActionController;
@@ -62,6 +63,9 @@ Route::middleware('auth:api')->group(function () {
     // Stale JWT rejection must run after auth is resolved but before
     // any request body is processed.
     Route::middleware('reject.stale_jwt')->group(function () {
+    // POS product lookup is a cashier operation, but does not write.
+    Route::get('/pos/lookup', [PosLookupController::class, 'lookup'])->middleware('rbac:kasir:edit');
+
     // Admin product price management (F3)
     Route::post('/admin/products', [AdminProductController::class, 'store'])->middleware('rbac:admin_products:edit');
     Route::patch('/admin/products/{id}', [AdminProductController::class, 'update'])->middleware('rbac:admin_products:edit');

@@ -127,6 +127,7 @@ class AdminProductController extends Controller
             'id' => $product->id,
             'name' => $product->name,
             'sku' => $product->sku,
+            'barcode' => $product->barcode,
             'price' => $product->price,
             'stock_quantity' => $product->stock_quantity,
             'category' => $product->category,

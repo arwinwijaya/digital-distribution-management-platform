@@ -50,6 +50,7 @@ class ProductPriceService
         return Product::create([
             'name' => $data['name'],
             'sku' => $data['sku'],
+            'barcode' => $data['barcode'] ?? null,
             'price' => $data['price'],
             'stock_quantity' => $data['stock_quantity'] ?? 0,
             'category' => $data['category'] ?? null,
@@ -69,7 +70,7 @@ class ProductPriceService
         return DB::transaction(function () use ($productId, $data): Product {
             $product = Product::lockForUpdate()->findOrFail($productId);
             $product->fill(array_intersect_key($data, array_flip([
-                'name', 'sku', 'stock_quantity', 'category', 'description', 'is_active',
+                'name', 'sku', 'barcode', 'stock_quantity', 'category', 'description', 'is_active',
             ])));
             $product->save();
 

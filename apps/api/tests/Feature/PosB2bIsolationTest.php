@@ -18,6 +18,7 @@ use App\Services\AuthService;
 use App\Services\InvoiceBackfillService;
 use App\Services\InvoiceService;
 use App\Services\PaymentService;
+use App\Services\WhatsAppOutboundService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -254,6 +255,56 @@ class PosB2bIsolationTest extends TestCase
         $this->actingAsUser($this->admin)->postJson("/api/admin/recommendation-actions/{$b2bAction->id}/execute")
             ->assertOk()->assertJsonPath('data.status', 'executed');
         $this->assertSame(49, $this->product->fresh()->stock_quantity);
+    }
+
+    public function test_pos_spec_55_direct_invoice_creation_rejects_pos_and_preserves_b2b_behavior(): void
+    {
+        $service = app(InvoiceService::class);
+        [$posWithoutInvoice] = $this->order('pos', 'Confirmed', false);
+        [$posWithInvoice] = $this->order('pos', 'Confirmed');
+        $before = $this->ledger();
+
+        foreach ([$posWithoutInvoice, $posWithInvoice] as $pos) {
+            try {
+                $service->createForApprovedOrder($pos);
+                $this->fail('Invoice service accepted a POS order.');
+            } catch (PosOrderNotB2bException $e) {
+                $response = $e->render();
+                $this->assertSame(409, $response->getStatusCode());
+                $this->assertSame(self::CODE, $response->getData()->code);
+            }
+            $this->assertSame($before, $this->ledger());
+        }
+
+        [$b2b] = $this->order('b2b', 'Confirmed', false);
+        $invoice = $service->createForApprovedOrder($b2b);
+        $this->assertDatabaseHas('invoices', ['id' => $invoice->id, 'order_id' => $b2b->id, 'status' => Invoice::UNPAID]);
+        $this->assertSame($invoice->id, $service->createForApprovedOrder($b2b)->id);
+    }
+
+    public function test_pos_spec_55_direct_whatsapp_notification_rejects_pos_without_mutation(): void
+    {
+        config(['whatsapp.enabled' => true]);
+        $client = $this->fakeWhatsApp();
+        $service = app(WhatsAppOutboundService::class);
+        [$pos] = $this->order('pos', 'Confirmed');
+        $before = $this->ledger();
+
+        try {
+            $service->notifyConfirmedOrder($pos);
+            $this->fail('WhatsApp outbound service accepted a POS order.');
+        } catch (PosOrderNotB2bException $e) {
+            $response = $e->render();
+            $this->assertSame(409, $response->getStatusCode());
+            $this->assertSame(self::CODE, $response->getData()->code);
+        }
+        $this->assertSame($before, $this->ledger());
+        $this->assertSame([], $client->calls);
+
+        [$b2b] = $this->order('b2b', 'Confirmed');
+        $message = $service->notifyConfirmedOrder($b2b);
+        $this->assertDatabaseHas('whatsapp_messages', ['id' => $message->id, 'order_id' => $b2b->id, 'status' => 'sent']);
+        $this->assertSame(["Order {$b2b->order_id} is confirmed."], $client->calls);
     }
 
     public function test_pos_spec_55_services_reject_pos_directly_before_mutation(): void

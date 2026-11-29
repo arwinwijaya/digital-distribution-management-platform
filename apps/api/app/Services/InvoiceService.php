@@ -20,6 +20,8 @@ class InvoiceService
      */
     public function createForApprovedOrder(Order $order): Invoice
     {
+        PosOrderNotB2bException::assertB2b($order);
+
         $existing = Invoice::query()
             ->where('order_id', $order->id)
             ->lockForUpdate()

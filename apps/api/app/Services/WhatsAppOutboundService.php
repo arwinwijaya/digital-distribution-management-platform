@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\WhatsAppClient;
+use App\Exceptions\PosOrderNotB2bException;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Outlet;
@@ -20,6 +21,8 @@ class WhatsAppOutboundService
 
     public function notifyConfirmedOrder(Order $order): ?WhatsAppMessage
     {
+        PosOrderNotB2bException::assertB2b($order);
+
         if ($order->status !== 'Confirmed') {
             throw new ConflictHttpException("Cannot notify order with status '{$order->status}'. Only Confirmed orders can be notified.");
         }

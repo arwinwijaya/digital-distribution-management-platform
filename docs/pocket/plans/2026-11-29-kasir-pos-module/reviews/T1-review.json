@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "task_id": "T1",
+  "task_name": "Define additive POS foundation and server kill switch",
+  "cycle": 1,
+  "timestamp": "2026-11-29T10:00:00Z",
+  "reviewer_mode": "read-only",
+  "reviewer_config": "standard",
+  "stage_1": {
+    "status": "PASS",
+    "issues": [],
+    "concerns_addressed": []
+  },
+  "stage_2": {
+    "status": "PASS",
+    "strengths": [
+      "All six changed files in the pinned base..target diff were read; the migration adds source columns with b2b defaults and a false-default seller flag, without altering the existing order/invoice/outlet definitions. The existing invoice formatter builds an explicit response array, so the new invoice source field does not leak into its serialized contract.",
+      "The new outlet scopes are named opt-in query scopes; there is no global scope. The seller flag is boolean-cast and hidden from ordinary model serialization, preserving the prior outlet response shape.",
+      "The write middleware fails closed when config is absent/false, returns HTTP 503 with a stable code, and does not call the downstream handler. The new config defaults POS writes off.",
+      "The migration's rollback refusal preserves the approved rollback rule against deleting POS attribution/history; disablement remains through the server-side configuration gate.",
+      "Both focused boundary tests passed on SQLite in-memory (boundary 1: 21 assertions; boundary 2: 5 assertions) and PostgreSQL 16 against the isolated ddp_test database via the disposable ddmp-pos-t1-test-pg container (same assertion counts)."
+    ],
+    "issues": [],
+    "assessment": "Approved"
+  },
+  "overall": "REVIEW_PASS",
+  "fix_instructions": "",
+  "loop_info": {
+    "recovery_window": 1,
+    "current_cycle": 1,
+    "max_cycles": 2,
+    "cycles_remaining": 2,
+    "strategies": [],
+    "prior_windows": []
+  },
+  "reviewed_sha": "4def63625788d571bdf7ea750f16fb258ea47e56"
+}

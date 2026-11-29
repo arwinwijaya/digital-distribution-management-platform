@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "task_id": "T2",
+  "task_name": "Synchronize Kasir RBAC catalog and navigation",
+  "cycle": 2,
+  "timestamp": "2026-11-29T03:12:55Z",
+  "reviewer_mode": "read-only",
+  "reviewer_config": "batch-parallel",
+  "stage_1": {
+    "status": "PASS",
+    "issues": [],
+    "concerns_addressed": [
+      "Previous cycle's failing fixed-size and owner-grant expectations are now reconciled rather than removed or weakened. RbacMatrixSeederTest compares the full persisted canonical key sequence and derives its non-none count from named defaults; the owner test still verifies its exact menu set and edit levels while explicitly preserving the pre-existing invoice_template exception. AuthMeRbacTest checks full canonical ordering, the sales POS-none defaults, and the exact all-none empty-database map.",
+      "The pinned review scope is exactly original T2 commit b0264970fdef098def22216b9e1769bd549f1d7e through correction commit b73690b787ac5cb2c89185421d1ebe880114a33b. b73690b7 has parent 6c3c100a70c6949cbe48bc297801ea358f983351; the intervening Graphify chore is outside the audited range. Product changes in the range are the original 12 T2 files plus only the two test corrections apps/api/tests/Unit/RbacMatrixSeederTest.php and apps/api/tests/Feature/AuthMeRbacTest.php. No Sidebar, POS write-enable, Docker, or unrelated product edits are in the range.",
+      "S10's finance history-only, unprivileged-none, owner/admin edit, server-authoritative, and no-new-role defaults are verified in the named seeder/migration and API/dummy tests. Migration coverage verifies B2B menu/cell preservation and preservation of customized/revoked POS grants across repeated migration and seeding. Existing B2B named defaults remain unchanged. Sidebar implementation is explicitly deferred to T25; POS writes remain disabled by default.",
+      "Independent verification at pinned HEAD: SQLite pos_t02_boundary_1 passed (2 tests, 29 assertions); `php artisan test --filter='RbacMatrixSeederTest|AuthMeRbacTest'` passed (12 tests, 113 assertions); `php artisan test --filter=Rbac` passed (74 tests, 330 assertions); PostgreSQL `ddp_test` on isolated container ddmp-pos-t1-test-pg at 127.0.0.1:57213 passed pos_t02_boundary_1 (2 tests, 29 assertions) and the corrected seeder/auth group (12 tests, 113 assertions). Focused Jest boundary passed (1 test, 12 skipped); complete rbac.test.ts passed (13 tests); broader dummy/Sidebar/RBAC-page/integration Jest selection passed (15 suites, 145 tests). `npx tsc --noEmit -p .` passed. The previous-cycle task-gate evidence also records all required SQLite/PostgreSQL and Jest boundary commands.",
+      "No previous stage_2 Minor findings existed to carry forward."
+    ]
+  },
+  "stage_2": {
+    "status": "PASS",
+    "strengths": [
+      "The correction restores meaningful canonical-catalog and map-parity assertions; expectedNonNoneCount is derived from named seeder defaults, while exact role/default assertions remain explicit.",
+      "New migration provisions only missing POS keys, grants only platform_owner/admin edit and finance read on base kasir, and does not delete or rewrite existing B2B cells. Tests exercise repeat migration/seeding and custom/revoked grant preservation.",
+      "Dummy matrix covers the five POS keys and all seven roles; compile-time Record<MenuKey,...> shape enforces a complete matrix. API default-off write configuration is asserted. No listed modified source/test file crosses the ~300-line file heuristic or ~50-line function heuristic, and no identical logic is duplicated three or more times in scope.",
+      "No unrelated product changes were introduced by the correction; Sidebar remains deferred as specified."
+    ],
+    "issues": [
+      {
+        "severity": "Minor",
+        "description": "A few adjacent RBAC descriptions still state the old 24-key catalog / 24-key caller map, which is now stale after the catalog expansion. This is documentation-only and does not affect runtime behavior; the catalog and map tests use canonical keys.",
+        "location": "apps/api/app/Services/RbacMatrixService.php:32,123; apps/web/src/app/admin/rbac/api.ts:7; apps/web/src/store/useRbacStore.ts:4,32,60; apps/web/src/app/admin/rbac/page.test.tsx:85"
+      }
+    ],
+    "assessment": "Approved"
+  },
+  "overall": "REVIEW_PASS",
+  "fix_instructions": "",
+  "loop_info": {
+    "recovery_window": 1,
+    "current_cycle": 2,
+    "max_cycles": 2,
+    "cycles_remaining": 1,
+    "strategies": [
+      "Initial audit identified a narrow regression-test scope omission: existing seeder and auth/me parity/count assertions were not included in T2's listed changed files despite catalog growth; correction should add only these two affected test files and derive expectations from the canonical catalog/named defaults.",
+      "Correction strategy: update only RbacMatrixSeederTest and AuthMeRbacTest to assert canonical catalog ordering and named default semantics, preserving explicit owner role-level checks and full empty-database map assertions; then independently rerun corrected boundary/legacy tests on SQLite and isolated PostgreSQL plus frontend RBAC parity checks."
+    ],
+    "prior_windows": []
+  },
+  "reviewed_sha": "b73690b787ac5cb2c89185421d1ebe880114a33b"
+}

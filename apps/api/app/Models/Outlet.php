@@ -32,6 +32,14 @@ class Outlet extends Model
     use HasFactory;
 
     /**
+     * Keep POS seller infrastructure distinguishable without imposing a
+     * global scope on B2B validation, finance, or POS authorization queries.
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['is_pos_seller'];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array<int, string>
@@ -71,6 +79,7 @@ class Outlet extends Model
             'latitude' => 'float',
             'longitude' => 'float',
             'is_active' => 'boolean',
+            'is_pos_seller' => 'boolean',
             'payment_term_days' => 'integer',
             'score' => 'integer',
         ];
@@ -83,6 +92,16 @@ class Outlet extends Model
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    public function scopePosSeller($query)
+    {
+        return $query->where('is_pos_seller', true);
+    }
+
+    public function scopeNonTechnical($query)
+    {
+        return $query->where('is_pos_seller', false);
     }
 
     public function scopeInTerritory($query, ?int $territoryId)

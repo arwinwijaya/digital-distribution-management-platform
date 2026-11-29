@@ -12,6 +12,14 @@ class Order extends Model
 {
     use HasFactory;
 
+    public const SOURCE_B2B = 'b2b';
+
+    public const SOURCE_POS = 'pos';
+
+    // Preserve the existing serialized contract; source is internal unless
+    // an endpoint explicitly exposes it as part of its own response.
+    protected $hidden = ['source'];
+
     /**
      * The attributes that are mass assignable.
      *

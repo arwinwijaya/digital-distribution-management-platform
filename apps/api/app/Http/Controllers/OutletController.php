@@ -33,7 +33,7 @@ class OutletController extends Controller
     public function showPaymentTerms(Request $request, int $outletId): JsonResponse
     {
         $this->authorization->assertAdmin($request->user());
-        $outlet = Outlet::findOrFail($outletId);
+        $outlet = Outlet::nonTechnical()->findOrFail($outletId);
 
         return response()->json([
             'status' => 'success',
@@ -47,7 +47,7 @@ class OutletController extends Controller
     public function updatePaymentTerms(SetPaymentTermRequest $request, int $outletId): JsonResponse
     {
         $this->authorization->assertAdminOrOwner($request->user());
-        $outlet = Outlet::findOrFail($outletId);
+        $outlet = Outlet::nonTechnical()->findOrFail($outletId);
         $outlet->update([
             'payment_term_days' => $request->validated('payment_term_days'),
         ]);

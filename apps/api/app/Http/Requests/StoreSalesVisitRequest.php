@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\NonTechnicalOutlet;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
@@ -24,7 +25,7 @@ class StoreSalesVisitRequest extends FormRequest
     {
         return [
             'sales_user_id' => ['sometimes', 'integer', 'exists:users,id'],
-            'outlet_id' => ['sometimes', 'nullable', 'integer', 'exists:outlets,id'],
+            'outlet_id' => ['bail', 'sometimes', 'nullable', 'integer', 'exists:outlets,id', new NonTechnicalOutlet],
             'target_id' => ['sometimes', 'nullable', 'integer'],
             'target' => ['sometimes', 'nullable', 'string', 'max:255'],
             'visit_date' => ['required', 'date_format:Y-m-d'],

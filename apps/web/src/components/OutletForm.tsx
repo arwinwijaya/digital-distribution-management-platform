@@ -2,6 +2,7 @@
 
 import { useState, FormEvent } from 'react';
 import { apiUrl, storeToken } from '@/lib/api';
+import { assertRealWriteAllowed } from '@/dummy/guards';
 import { Button, Card, Input, PageHeader } from '@/components/ui';
 
 interface OutletFormData {
@@ -28,6 +29,7 @@ export default function OutletForm() {
     event.preventDefault();
     setLoading(true); setError(null); setSuccess(false);
     try {
+      assertRealWriteAllowed();
       const response = await fetch(apiUrl('/auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

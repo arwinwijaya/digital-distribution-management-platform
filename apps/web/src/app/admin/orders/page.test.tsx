@@ -147,6 +147,18 @@ describe('default sort + summary + timestamp columns', () => {
     });
   });
 
+  it('blocks approval if Dummy Mode is turned on after the order loaded', async () => {
+    const { default: Page } = await import('@/app/admin/orders/page');
+    render(<Page />);
+    const approveButton = await screen.findByTestId('admin-order-approve-2');
+    useDummyStore.getState().toggle();
+
+    fireEvent.click(approveButton);
+
+    expect(screen.getByTestId('admin-orders-error')).toHaveTextContent(/dummy mode/i);
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/approve'), expect.anything());
+  });
+
   it('loads the order detail on row click (show logic unchanged)', async () => {
     const { default: Page } = await import('@/app/admin/orders/page');
     render(<Page />);

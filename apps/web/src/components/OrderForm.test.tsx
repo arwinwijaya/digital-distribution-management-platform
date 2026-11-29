@@ -827,19 +827,23 @@ describe('OrderForm — Pesanan Lagi Fast Reorder Integration', () => {
 
     // Spy on mockQueue.enqueue to capture offline key
     const enqueueSpy = jest.spyOn(mockQueue, 'enqueue');
-    // Override flushQueue to call the real send with queued items
+    // Override flushQueue to call the real send with queued items, then remove
+    // successes like the production queue (the pending count reads remaining items).
     mockQueue.flushQueue.mockImplementation(async (send) => {
       const items = await mockQueue.list();
       let sent = 0;
+      const remaining = [] as typeof items;
       for (const item of items) {
         const payloadKey = item.payload && typeof item.payload === 'object'
           ? (item.payload as { idempotency_key?: string }).idempotency_key
           : undefined;
         const key = payloadKey && payloadKey.length > 0 ? payloadKey : item.id;
-        await send(item.payload, { headers: { 'Idempotency-Key': key } });
-        sent++;
+        const response = await send(item.payload, { headers: { 'Idempotency-Key': key } });
+        if (response.ok) sent++;
+        else remaining.push(item);
       }
-      return { sent, failed: 0 };
+      mockQueue.list.mockResolvedValue(remaining);
+      return { sent, failed: remaining.length };
     });
 
     // Go offline

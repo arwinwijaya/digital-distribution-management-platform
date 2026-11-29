@@ -1,6 +1,27 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import type { Product } from '@/components/OrderForm';
+import { useDummyStore } from '@/dummy/store';
 import { useOutletDiscovery } from './useOutletDiscovery';
+
+it('useOutletDiscovery_does_not_post_tracking_events_in_dummy_mode', async () => {
+  const catalogProduct: Product = { id: 3, name: 'P3', price: '12000', stock_quantity: 5, is_active: true };
+  const fetchMock = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ data: { recommendations: [{ product_id: 3, name: 'P3', reason: 'Populer di platform' }] } }),
+  });
+  const originalFetch = global.fetch;
+  global.fetch = fetchMock as typeof fetch;
+  useDummyStore.getState().toggle();
+  try {
+    const { result } = renderHook(() => useOutletDiscovery('token', [catalogProduct], { online: true }));
+    await waitFor(() => expect(result.current.discovery).toHaveLength(1));
+    result.current.addToCart(3);
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/ai/discovery/events'))).toBe(false);
+  } finally {
+    useDummyStore.getState().reset();
+    global.fetch = originalFetch;
+  }
+});
 
 const product: Product = {
   id: 42,

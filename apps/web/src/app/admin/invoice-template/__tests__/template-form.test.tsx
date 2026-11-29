@@ -13,6 +13,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { useDummyStore } from '@/dummy/store';
 
 const mockGetStoredToken = jest.fn<string | null, []>(() => 'test-token');
 jest.mock('@/lib/api', () => ({
@@ -88,6 +89,7 @@ describe('admin invoice-template page', () => {
   });
 
   afterEach(() => {
+    useDummyStore.getState().reset();
     if (originalFetch) (globalThis as unknown as { fetch: unknown }).fetch = originalFetch;
     else delete (globalThis as unknown as { fetch?: unknown }).fetch;
     jest.restoreAllMocks();
@@ -163,6 +165,17 @@ describe('admin invoice-template page', () => {
     await waitFor(() =>
       expect(screen.getByText(/berhasil|disimpan|tersimpan/i)).toBeInTheDocument(),
     );
+  });
+
+  it('blocks template save in Dummy Mode without sending a POST or showing success', async () => {
+    const { default: Page } = await import('@/app/admin/invoice-template/page');
+    render(<Page />);
+    await waitFor(() => expect(screen.getByLabelText(/nama perusahaan/i)).toHaveValue('PT Digital Distribusi Nusantara'));
+    useDummyStore.getState().toggle();
+    fireEvent.click(screen.getByRole('button', { name: /^simpan$/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/dummy mode/i));
+    expect(fetchMock.mock.calls.some((call) => (call[1] as { method?: string } | undefined)?.method === 'POST')).toBe(false);
+    expect(screen.queryByText(/berhasil|disimpan|tersimpan/i)).not.toBeInTheDocument();
   });
 
   it('rejects a logo larger than 2MB with a validation message and no preview', async () => {

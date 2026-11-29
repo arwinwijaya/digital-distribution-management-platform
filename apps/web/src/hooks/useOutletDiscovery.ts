@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { apiUrl, authHeaders } from '@/lib/api';
+import { useDummyStore } from '@/dummy/store';
 import type { Product } from '@/components/OrderForm';
 
 export interface DiscoveryItem {
@@ -93,6 +94,8 @@ export function useOutletDiscovery(
   const sendEvent = useCallback(
     (eventType: 'displayed' | 'clicked' | 'cart', productId: number) => {
       if (!token) return;
+      // Tracking is a real write; never send it while Dummy Mode is on.
+      if (useDummyStore.getState().isDummy) return;
       fetch(apiUrl('/ai/discovery/events'), {
         method: 'POST',
         headers: authHeaders(token),

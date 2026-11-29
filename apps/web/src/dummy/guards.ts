@@ -20,6 +20,18 @@ export async function withDummyRead<T>(
   return realFetch();
 }
 
+export const DUMMY_WRITE_BLOCKED_MESSAGE =
+  'Dummy Mode aktif: aksi ini tidak dapat disimulasikan dan tidak mengubah data nyata. Matikan Dummy Mode untuk melanjutkan.';
+
+/**
+ * Dispatch-time write guard for mutations that have no dummy simulation.
+ * Reads the CURRENT store value (not a render-time snapshot) so a toggle after
+ * render still blocks the write. Throws before any network call.
+ */
+export function assertRealWriteAllowed(): void {
+  if (selectIsDummy(useDummyStore.getState())) throw new Error(DUMMY_WRITE_BLOCKED_MESSAGE);
+}
+
 export function commitIfCurrent<T>(
   getIsDummy: () => boolean,
   expectedFlag: boolean,

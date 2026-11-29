@@ -7,6 +7,7 @@ import type { Order } from '@/components/OrderForm';
 import { Button, Card, EmptyState, PageHeader, StatusBadge, Table, TablePagination, TableSummary, TableDensityToggle } from '@/components/ui';
 import { formatDateTime, toggleSort, type ColumnSort } from '@/lib/admin-table';
 import { useTableDensity } from '@/hooks/useTableDensity';
+import { assertRealWriteAllowed } from '@/dummy/guards';
 
 /** Local row type: the shared `Order` shape plus the list-only timestamps. */
 type AdminOrder = Order & { created_at?: string | null; updated_at?: string | null };
@@ -62,7 +63,7 @@ export default function AdminOrdersPage() {
 
   useEffect(() => { const stored = getStoredToken(); setToken(stored); setReady(true); if (stored) loadOrders(stored, { resetCursor: true }); }, [loadOrders]);
   async function showOrder(id: number) { if (!token) return; const response = await fetch(apiUrl(`/admin/orders/${id}`), { headers: authHeaders(token) }); const data = await response.json(); if (response.ok) setSelected(data.data); else setError(data.message || 'Detail pesanan tidak dapat dimuat.'); }
-  async function approve(id: number) { if (!token) return; const response = await fetch(apiUrl(`/orders/${id}/approve`), { method: 'PUT', headers: authHeaders(token) }); const data = await response.json(); if (!response.ok) { setError(data.message || 'Pesanan tidak dapat disetujui.'); return; } setSelected(data.data); await loadOrders(token); }
+  async function approve(id: number) { if (!token) return; try { assertRealWriteAllowed(); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Dummy Mode aktif.'); return; } const response = await fetch(apiUrl(`/orders/${id}/approve`), { method: 'PUT', headers: authHeaders(token) }); const data = await response.json(); if (!response.ok) { setError(data.message || 'Pesanan tidak dapat disetujui.'); return; } setSelected(data.data); await loadOrders(token); }
 
   if (!ready) return <p className="text-sm text-gray-500">Memuat...</p>;
   if (!token) return <div className="mx-auto max-w-6xl"><PageHeader title="Kelola pesanan" description="Tinjau dan setujui pesanan dari outlet." /><div className="mb-5 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-700">Masuk sebagai administrator untuk mengelola pesanan.</div><LoginForm expectedRole="admin" onLogin={(nextToken) => { setToken(nextToken); loadOrders(nextToken); }} /></div>;

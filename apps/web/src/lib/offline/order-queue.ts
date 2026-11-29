@@ -36,7 +36,7 @@ export interface OrderQueue {
   list(): Promise<QueuedOrder[]>;
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
-  flushQueue(send: (payload: unknown, init?: RequestInit) => Promise<Response>): Promise<FlushResult>;
+  flushQueue(send: (payload: unknown, init?: RequestInit) => Promise<Response | null>): Promise<FlushResult>;
 }
 
 /** UUID v4 generator — prefers crypto.randomUUID, else crypto.getRandomValues (RFC4122), else Math.random fallback. */
@@ -204,9 +204,10 @@ export function createOrderQueue(adapter: StorageAdapter): OrderQueue {
       const queue = await readQueue(adapter);
       let sent = 0;
       let failed = 0;
-      const remaining: QueuedOrder[] = [];
+      let remaining: QueuedOrder[] = [];
 
-      for (const item of queue) {
+      for (let index = 0; index < queue.length; index++) {
+        const item = queue[index];
         const payloadKey = item.payload && typeof item.payload === 'object'
           ? (item.payload as { idempotency_key?: unknown }).idempotency_key
           : undefined;
@@ -218,6 +219,12 @@ export function createOrderQueue(adapter: StorageAdapter): OrderQueue {
           const response = await send(item.payload, {
             headers: { 'Idempotency-Key': key },
           });
+          // null signals an intentional pause (e.g. Dummy Mode was enabled),
+          // not a failed network attempt. Retain this and all remaining items.
+          if (response === null) {
+            remaining = remaining.concat(queue.slice(index));
+            break;
+          }
           // response is a Response-like object with ok/status
           if (response.status >= 200 && response.status < 300) {
             sent++;

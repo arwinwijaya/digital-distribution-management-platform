@@ -4,7 +4,7 @@
  * from the transaction factory, never hardcoded) with zero network while ON.
  */
 import { apiUrl, authHeaders } from '@/lib/api';
-import { withDummyRead } from '@/dummy/guards';
+import { assertRealWriteAllowed, withDummyRead } from '@/dummy/guards';
 import { useDummyStore } from '@/dummy/store';
 import { compareRows, paginate } from '@/lib/admin-table';
 import type { FullDummy } from '@/dummy';
@@ -164,6 +164,7 @@ export async function updateAdminInvoiceTemplate(
   payload: InvoiceTemplateInput,
   logo?: File | null,
 ): Promise<InvoiceTemplate> {
+  assertRealWriteAllowed();
   if (logo) assertInvoiceLogoSize(logo);
   const formData = new FormData();
   for (const [key, value] of Object.entries(payload)) {

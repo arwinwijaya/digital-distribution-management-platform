@@ -50,7 +50,7 @@ class OrderCreationService
                         // conflict. Legacy orders predate the stored fingerprint
                         // (NULL), so they fall back to comparing the payload
                         // against the persisted items instead of reusing blindly.
-                        $this->assertSamePayload($existingOrder, $validated['items']);
+                        $this->assertSamePayload($existingOrder, $validated['items'], $validated['promotion_id'] ?? null);
 
                         return ['order' => $existingOrder, 'created' => false];
                     }
@@ -89,7 +89,7 @@ class OrderCreationService
                 // another request won the race. Fetch it after rollback.
                 $existingOrder = Order::where('idempotency_key', $requestIdentity)->first();
                 if ($existingOrder) {
-                    $this->assertSamePayload($existingOrder, $validated['items']);
+                    $this->assertSamePayload($existingOrder, $validated['items'], $validated['promotion_id'] ?? null);
 
                     return ['order' => $existingOrder, 'created' => false];
                 }
@@ -112,19 +112,42 @@ class OrderCreationService
      *
      * @param  array<int, array{product_id: int, quantity: int}>  $requestedItems
      */
-    private function assertSamePayload(Order $existingOrder, array $requestedItems): void
+    private function assertSamePayload(Order $existingOrder, array $requestedItems, int|string|null $requestedPromotionId = null): void
     {
-        $fingerprint = self::payloadFingerprint($requestedItems);
+        $requestedPromotionId = $requestedPromotionId === null ? null : (int) $requestedPromotionId;
+        $storedHash = $existingOrder->idempotency_payload_hash;
 
-        if ($existingOrder->idempotency_payload_hash !== null) {
-            // Timing-safe compare keeps fingerprint probing constant-time.
-            if (! hash_equals($existingOrder->idempotency_payload_hash, $fingerprint)) {
-                throw ValidationException::withMessages([
-                    'idempotency_key' => 'This order request identity was already used with a different payload.',
-                ]);
+        if ($storedHash !== null) {
+            $requestedHash = self::payloadFingerprint($requestedItems);
+            // Current orders store a v2 fingerprint covering items AND the
+            // promotion (including "no promotion"). Timing-safe compare keeps
+            // fingerprint probing constant-time. It survives promotion deletion,
+            // which nulls orders.promotion_id through the nullOnDelete FK.
+            if (hash_equals($storedHash, self::promotionPayloadFingerprint($requestedHash, $requestedPromotionId))) {
+                return;
             }
 
-            return;
+            // Orders created before v2 stored an item-only hash. For those the
+            // promotion can only be checked against the persisted promotion_id;
+            // a legacy order whose promotion was later deleted cannot be told
+            // apart from an order created without one (not reconstructable).
+            if (
+                hash_equals($storedHash, $requestedHash)
+                && $this->persistedPromotionId($existingOrder) === $requestedPromotionId
+            ) {
+                return;
+            }
+
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'This order request identity was already used with a different payload.',
+            ]);
+        }
+
+        // Rows without any fingerprint: the promotion must match as well.
+        if ($this->persistedPromotionId($existingOrder) !== $requestedPromotionId) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'This order request identity was already used with a different payload.',
+            ]);
         }
 
         // Legacy orders have no stored fingerprint: compare the replayed
@@ -154,10 +177,16 @@ class OrderCreationService
         }
     }
 
+    private function persistedPromotionId(Order $order): ?int
+    {
+        return $order->promotion_id === null ? null : (int) $order->promotion_id;
+    }
+
     /**
      * Canonical SHA-256 fingerprint of the ordered line items. Quantity-only
      * or item-set differences change the fingerprint; key order and duplicate
-     * request envelopes do not.
+     * request envelopes do not. This public helper is retained unchanged for
+     * callers that rely on the legacy item-only hash.
      *
      * @param  array<int, array{product_id: int, quantity: int}>  $requestedItems
      */
@@ -173,6 +202,19 @@ class OrderCreationService
             ->all();
 
         return hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Versioned fingerprint for new orders. Keeps the existing public,
+     * item-only payloadFingerprint contract unchanged.
+     */
+    private static function promotionPayloadFingerprint(string $itemsHash, int|string|null $promotionId): string
+    {
+        return hash('sha256', json_encode([
+            'v' => 2,
+            'promotion_id' => $promotionId === null ? null : (int) $promotionId,
+            'items' => $itemsHash,
+        ], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -311,7 +353,7 @@ class OrderCreationService
             'total_amount' => $totalAmount,
             'commission_percentage' => config('orders.commission_percentage', 2.00),
             'idempotency_key' => $requestIdentity,
-            'idempotency_payload_hash' => self::payloadFingerprint($items),
+            'idempotency_payload_hash' => self::promotionPayloadFingerprint(self::payloadFingerprint($items), $promotionId),
             'promotion_id' => $promotionId,
             'discount_amount' => $discountAmount,
         ]);

@@ -65,6 +65,23 @@ afterEach(() => {
 });
 
 describe('RBAC integration — auth → store → sidebar', () => {
+  it.each(['admin', 'platform_owner'])('renders the exact grouped sidebar for %s', async (role) => {
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => jsonResponse(meResponse(role)));
+    const { default: Sidebar } = await import('@/components/Sidebar');
+    render(<Sidebar />);
+
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' });
+    await waitFor(() => expect(nav.querySelectorAll('[data-menu-id]')).toHaveLength(15));
+    expect(Array.from(nav.querySelectorAll('[data-menu-group] h2'), heading => heading.textContent)).toEqual([
+      'OVERVIEW', 'MASTER DATA', 'TRANSAKSI', 'DISTRIBUSI', 'OPERASIONAL', 'SYSTEM',
+    ]);
+    expect(screen.getByRole('link', { name: 'Outlet / Customer' })).toHaveAttribute('href', '/admin/outlets');
+    expect(screen.getByRole('link', { name: 'Dasbor' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.querySelectorAll('[data-menu-id] svg[aria-hidden="true"]')).toHaveLength(15);
+    expect(screen.queryByRole('link', { name: 'Marketplace' })).not.toBeInTheDocument();
+  });
+
   it('renders sidebar menus from the /auth/me rbac map (finance)', async () => {
     originalFetch = (globalThis as unknown as { fetch?: typeof fetch }).fetch;
     (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(async () => jsonResponse(meResponse('finance')));
@@ -73,10 +90,10 @@ describe('RBAC integration — auth → store → sidebar', () => {
     render(<Sidebar />);
 
     await waitFor(() => expect(screen.getByText('Pembayaran')).toBeInTheDocument());
-    for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet', 'Marketplace', 'Pengiriman', 'Sales', 'Worktree']) {
+    for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet / Customer', 'Pengiriman', 'Sales', 'Worktree']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    for (const label of ['Analitik', 'Data Intelligence', 'Operasi', 'Approval Pesanan', 'Kelola Akses']) {
+    for (const label of ['Sales Channel', 'Marketplace', 'Kasir / POS', 'Persediaan', 'Pengaturan', 'Audit Log', 'Analitik', 'Data Intelligence', 'Operasi', 'Approval Pesanan', 'Kelola Akses']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
   });
@@ -132,11 +149,11 @@ describe('RBAC integration — stale cache', () => {
     const { default: Sidebar } = await import('@/components/Sidebar');
     render(<Sidebar />);
 
-    // Sidebar renders from the cached map: Analitik still visible (stale).
-    await waitFor(() => expect(screen.getByText('Analitik')).toBeInTheDocument());
-    // Server-side enforcement (rbac:analytics:read → 403) is asserted in the API
+    // Sidebar renders from the cached map: Sales still visible (stale).
+    await waitFor(() => expect(screen.getByText('Sales')).toBeInTheDocument());
+    // Server-side enforcement (rbac:<menu>:read → 403) is asserted in the API
     // suite; the frontend deliberately does not re-fetch on navigation.
-    expect(useRbacStore.getState().levelFor('analytics')).toBe('read');
+    expect(useRbacStore.getState().levelFor('sales')).toBe('edit');
   });
 });
 

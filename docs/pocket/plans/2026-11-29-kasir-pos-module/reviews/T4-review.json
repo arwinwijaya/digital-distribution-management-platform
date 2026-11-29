@@ -1,0 +1,67 @@
+{
+  "task_id": "T4",
+  "task_name": "Protect the technical seller outlet across selectors, deletion and outlet logic",
+  "cycle": 1,
+  "timestamp": "2026-11-29T14:05:00Z",
+  "reviewer_mode": "read-only",
+  "reviewer_config": "standard",
+  "stage_1": {
+    "status": "PASS",
+    "issues": [],
+    "concerns_addressed": [
+      "Prior confirmed-order recipient finding is fixed: notifyConfirmedOrder() returns before its transaction inserts or retrieves a WhatsAppMessage when the linked outlet is the technical seller; the test asserts no message row and no provider request, then confirms an ordinary confirmed B2B notification is persisted and sent.",
+      "Prior payment-term GET/PUT and SalesVisit validation concerns remain fixed in this pinned diff; ordinary outlet access and SalesVisit persistence are covered.",
+      "Prior malformed integer identifier finding remains fixed: NonTechnicalOutlet validates integer syntax before its seller lookup, with boundary and route-level validation coverage."
+    ]
+  },
+  "stage_2": {
+    "status": "FAIL",
+    "strengths": [
+      "The technical seller recipient guard runs before DB::transaction and before whatsapp_messages insertOrIgnore, while the test proves no message is persisted and Http::assertNothingSent() for the seller; the ordinary B2B confirmed-order control successfully sends to its outlet phone (WhatsAppOutboundService.php:22-66; PosTechnicalOutletTest.php:172-211).",
+      "The shared technical seller identity/scope and non-technical validation are used across selectors, payment terms, sales visits, sales orders, recommendations, measurements, territory assignment and credit/outlet reads; no global scope is introduced.",
+      "Seller deletion protection uses both the model event and a restrictive seller-registry foreign key, while ordinary B2B deletion cascade behavior is explicitly retained and tested (Outlet.php:78-88; migration 2026_11_29_000003_protect_pos_seller.php; PosTechnicalOutletTest.php:309-342).",
+      "Provisioning is idempotent, retains a null territory and inactive state, and uses the reserved placeholder phone; sender resolution and outbound recipient paths exclude the technical seller.",
+      "Focused SQLite and isolated PostgreSQL verification results were independently supplied for this audit: 44 SQLite tests / 236 assertions and 31 PostgreSQL tests / 145 assertions with zero skips; POS writes remain default-off."
+    ],
+    "issues": [
+      {
+        "severity": "Important",
+        "description": "Refactor-size heuristic is exceeded: PosTechnicalOutletTest.php is 344 lines and WhatsAppOutboundService.php is over 300 lines after being modified. The test file combines selector, CRUD/deletion, provisioning, reminder and multiple WhatsApp recipient concerns; the outbound service also combines notification, broadcast, retry, reminder and catalog flows. Per Stage 2 guidance, split the newly added test coverage into focused test classes and extract a cohesive outbound concern (or otherwise reduce the changed service below the threshold) while preserving behavior and rerun the required gates. This is a maintainability/refactor finding, not a claim of behavioral failure.",
+        "location": "apps/api/tests/Feature/PosTechnicalOutletTest.php; apps/api/app/Services/WhatsAppOutboundService.php"
+      }
+    ],
+    "assessment": "Request Changes"
+  },
+  "overall": "REVIEW_FAIL",
+  "fix_instructions": "Stage 1 passes, including the previously unresolved confirmed-order recipient issue. Before this task can pass Stage 2, address the refactor-size heuristic: split the 344-line PosTechnicalOutletTest.php into cohesive focused test files and reduce/extract the modified WhatsAppOutboundService.php concern so the changed file is no longer over approximately 300 lines. Keep the technical-seller guard before notification persistence and provider delivery, retain ordinary B2B notification coverage, and rerun both required verification gates before re-audit.",
+  "loop_info": {
+    "recovery_window": 2,
+    "current_cycle": 1,
+    "max_cycles": 2,
+    "cycles_remaining": 1,
+    "strategies": ["Round 1: split technical outlet messaging tests and extract promotion broadcast into a cohesive collaborator with behavior unchanged, then rerun both DB gates and the independent audit."],
+    "prior_windows": [
+      {
+        "recovery_window": 1,
+        "current_cycle": 3,
+        "max_cycles": 2,
+        "cycles_remaining": 0,
+        "strategies": [
+          "Cycle 1: fix payment-term endpoint access and SalesVisit outlet validation, with ordinary-outlet regression coverage.",
+          "Cycle 2: harden NonTechnicalOutlet validation against malformed and overflowing identifiers and add route-level regression tests."
+        ],
+        "reviewed_sha": "c83908b7be312675de4a37d7a145c483c3c281b0",
+        "overall": "REVIEW_FAIL",
+        "unresolved_findings": [
+          "Confirmed-order WhatsApp notifications can still target the technical seller before a notification guard runs."
+        ]
+      }
+    ],
+    "window_2_initial_context": {
+      "authorized_by_user": true,
+      "starting_finding": "Confirmed-order WhatsApp notifications could target the technical seller before notification guard runs.",
+      "initial_reviewed_sha": "c83908b7be312675de4a37d7a145c483c3c281b0"
+    }
+  },
+  "reviewed_sha": "b6f574ca6eca582a52123415463d6c5687326e12"
+}

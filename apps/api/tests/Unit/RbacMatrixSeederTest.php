@@ -11,10 +11,7 @@ use Tests\TestCase;
 /**
  * RBAC default matrix seeder.
  *
- * Locks the seed against the spec default matrix (18 menus) plus the
- * `worktree` menu added during planning and the Phase 8 `field_ops` +
- * `driver_roster` menus and the Phase 9 `ai_actions` + `supply_chain`
- * menus (24 menus, 89 non-none cells).
+ * Locks the seed against the canonical menu catalog and named default matrix.
  */
 class RbacMatrixSeederTest extends TestCase
 {
@@ -23,19 +20,21 @@ class RbacMatrixSeederTest extends TestCase
     /** Roles in the fixed order used by the spec table. */
     private const ROLES = ['platform_owner', 'admin', 'outlet', 'supplier', 'sales', 'driver', 'finance'];
 
-    public function test_seeder_creates_twenty_four_menu_definitions(): void
+    public function test_seeder_persists_the_canonical_menu_catalog(): void
     {
         $this->seed(RbacMatrixSeeder::class);
 
-        $this->assertSame(24, MenuDefinition::count());
+        $persistedKeys = MenuDefinition::orderBy('sort_order')->pluck('key')->all();
+
+        $this->assertSame(MenuDefinition::keys(), $persistedKeys);
     }
 
-    public function test_seeder_creates_eighty_nine_non_none_cells(): void
+    public function test_seeder_creates_all_named_non_none_defaults(): void
     {
         $this->seed(RbacMatrixSeeder::class);
 
         $this->assertSame(
-            89,
+            RbacMatrixSeeder::expectedNonNoneCount(),
             RoleMenuAccess::where('level', '!=', 'none')->count(),
         );
     }
@@ -75,7 +74,7 @@ class RbacMatrixSeederTest extends TestCase
         }
     }
 
-    public function test_platform_owner_has_edit_on_every_non_worktree_menu(): void
+    public function test_platform_owner_has_edit_on_every_menu_except_worktree_and_invoice_template(): void
     {
         $this->seed(RbacMatrixSeeder::class);
 
@@ -83,7 +82,12 @@ class RbacMatrixSeederTest extends TestCase
             ->where('menu_key', '!=', 'worktree')
             ->pluck('level', 'menu_key');
 
-        $this->assertCount(23, $ownerLevels);
+        // Worktree is read (covered separately); invoice_template has no owner grant.
+        $expectedOwnerMenus = array_diff(MenuDefinition::keys(), ['worktree', 'invoice_template']);
+        $actualOwnerMenus = array_keys($ownerLevels->all());
+        sort($expectedOwnerMenus);
+        sort($actualOwnerMenus);
+        $this->assertSame($expectedOwnerMenus, $actualOwnerMenus);
 
         foreach ($ownerLevels as $menuKey => $level) {
             $this->assertSame('edit', $level, "platform_owner should be edit on {$menuKey}");

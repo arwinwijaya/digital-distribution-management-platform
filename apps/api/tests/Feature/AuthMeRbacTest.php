@@ -10,7 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * GET /auth/me must include a full 24-key `rbac` map for the caller's role.
+ * GET /auth/me must include a full canonical-catalog `rbac` map for the caller's role.
  */
 class AuthMeRbacTest extends TestCase
 {
@@ -33,11 +33,16 @@ class AuthMeRbacTest extends TestCase
         $rbac = $response->json('data.rbac');
 
         $this->assertIsArray($rbac);
-        $this->assertCount(24, $rbac);
+        $this->assertSame(MenuDefinition::keys(), array_keys($rbac));
         $this->assertSame('read', $rbac['products']);
         $this->assertSame('edit', $rbac['orders']);
         $this->assertSame('none', $rbac['rbac_matrix']);
         $this->assertSame('none', $rbac['analytics']);
+        $this->assertSame('none', $rbac['kasir']);
+        $this->assertSame('none', $rbac['kasir_discount']);
+        $this->assertSame('none', $rbac['kasir_verify']);
+        $this->assertSame('none', $rbac['kasir_refund']);
+        $this->assertSame('none', $rbac['kasir_settings']);
     }
 
     public function test_existing_me_fields_are_unchanged(): void
@@ -67,7 +72,7 @@ class AuthMeRbacTest extends TestCase
             ->assertOk()
             ->json('data.rbac');
 
-        $this->assertCount(24, $rbac);
-        $this->assertSame(['none'], array_values(array_unique($rbac)));
+        $this->assertSame(MenuDefinition::keys(), array_keys($rbac));
+        $this->assertSame(array_fill_keys(MenuDefinition::keys(), 'none'), $rbac);
     }
 }

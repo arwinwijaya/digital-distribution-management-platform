@@ -26,7 +26,7 @@ class WhatsAppOutboundService
         if ($order->status !== 'Confirmed') {
             throw new ConflictHttpException("Cannot notify order with status '{$order->status}'. Only Confirmed orders can be notified.");
         }
-        if (! $order->outlet || ! config('whatsapp.enabled')) {
+        if (! $order->outlet || $order->outlet->isTechnicalSeller() || ! config('whatsapp.enabled')) {
             return null;
         }
 

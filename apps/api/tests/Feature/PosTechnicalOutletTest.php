@@ -184,6 +184,28 @@ class PosTechnicalOutletTest extends TestCase
         Http::assertSent(fn ($request) => $request['to'] === $ordinary->phone);
     }
 
+    public function test_pos_spec_56_confirmed_order_notification_skips_technical_seller_and_preserves_b2b_delivery(): void
+    {
+        [$seller] = $this->sellerWithLedger();
+        $sellerOrder = $this->orderFor($seller, 'B2B-SELLER-NOTIFICATION');
+        $sellerOrder->update(['status' => 'Confirmed']);
+        $ordinary = $this->outlet('Ordinary notification recipient');
+        $ordinaryOrder = $this->orderFor($ordinary, 'B2B-ORDINARY-NOTIFICATION');
+        $ordinaryOrder->update(['status' => 'Confirmed']);
+        $this->fakeWhatsAppProvider();
+
+        $service = app(WhatsAppOutboundService::class);
+        $this->assertNull($service->notifyConfirmedOrder($sellerOrder));
+        $this->assertDatabaseMissing('whatsapp_messages', ['order_id' => $sellerOrder->id]);
+        Http::assertNothingSent();
+
+        $message = $service->notifyConfirmedOrder($ordinaryOrder);
+        $this->assertSame('sent', $message->status);
+        $this->assertDatabaseHas('whatsapp_messages', ['order_id' => $ordinaryOrder->id, 'status' => 'sent']);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['to'] === $ordinary->phone);
+    }
+
     public function test_pos_spec_56_outbound_does_not_send_queued_messages_to_technical_outlet(): void
     {
         [$seller] = $this->sellerWithLedger();

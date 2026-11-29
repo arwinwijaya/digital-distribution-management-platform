@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "task_id": "T13",
+  "task_name": "Add POS barcode persistence, uniqueness and deterministic lookup",
+  "cycle": 2,
+  "timestamp": "2026-11-29T04:25:00Z",
+  "reviewer_mode": "read-only",
+  "reviewer_config": "batch-parallel",
+  "stage_1": {
+    "status": "PASS",
+    "issues": [],
+    "concerns_addressed": [
+      "Cycle 1 name-search cap finding resolved: PosLookupService applies Product::purchasable() in SQL before the deterministic ID ordering and limit. The API reports total purchasable matches and truncated, so a capped set is explicit. Regression coverage has 21 earlier-ID inactive matches followed by an active match, plus 21 purchasable matches exceeding the cap.",
+      "Cycle 1 barcode exposure finding resolved: Product::$hidden excludes barcode from default model serialization; explicit admin product formatters and the POS lookup formatter read the attribute directly. ProductTest.php has an empty net diff against b73690b7, and the POS regression test checks B2B catalog, marketplace, and model serialization boundaries.",
+      "Verified scopePurchasable semantics against isPurchasable: both require an active product; supplierless products remain eligible; products with a supplier require an active supplier. Null-supplier behavior is covered, and the scope uses the supplier relation predicate rather than filtering hydrated rows.",
+      "Verified barcode mass assignment and updates: barcode remains fillable and is included in ProductPriceService create/update field handling; admin create/update/details formatters explicitly return it. POS returns barcode explicitly. Existing order and related product payloads inspected use explicit field formatting rather than default Product serialization.",
+      "Verified SQLite packet cases: pos_spec_04 4 tests/17 assertions; pos_spec_65 1/13; pos_spec_66 1/8; pos_spec_67 6/59; PosBarcodeLookupTest 12/97; broad Product|Rbac|PosFoundation|PosBarcode filter 151/917, all passed.",
+      "Verified isolated PostgreSQL packet cases: pos_spec_04 4/17; pos_spec_65 1/13; pos_spec_66 1/8; pos_spec_67 6/59; PosBarcodeLookupTest 12/97, all passed. PostgreSQL ProductTest remains 18 passed/93 assertions and 4 supplier-FK fixture failures, consistent with the supplied pre-existing baseline. ProductTest.php net diff against b73690b7 is empty.",
+      "Confirmed the POS lookup route is authenticated and kasir:edit-gated, is a GET/read-only route outside RequirePosWrites, and POS_WRITES_ENABLED defaults false. Exact barcode then exact SKU then name precedence remains; exact equality is not lowercased, and leading-zero/edge-trim tests pass on SQLite and PostgreSQL.",
+      "Known unrelated baseline failures from the supplied audit record are not T13 regressions: PrePilotCompatibilityTest and Phase9MigrationTest fail at b73690b7 as well; Phase9 migration issue is carried forward for the Phase 1 gate."
+    ]
+  },
+  "stage_2": {
+    "status": "PASS",
+    "strengths": [
+      "Purchasability is filtered before the result cap in the database query, with stable products.id ordering and explicit total/truncated metadata; eager-loaded supplier data avoids per-product supplier queries.",
+      "Barcode exposure is scoped at serialization boundaries without removing persistence or mass assignment. Explicit admin and POS formatters preserve their required barcode response fields while default B2B/model serialization omits it.",
+      "Lookup precedence, case-sensitive opaque string handling, leading zeroes, uniqueness, role authorization, and no-write-gate behavior have focused regression coverage on both supported database engines.",
+      "No quality-bar violation or refactor threshold found: changed implementation files remain below approximately 300 lines, relevant functions remain below approximately 50 lines, and no repeated logic crosses the 3+ duplication threshold."
+    ],
+    "issues": [],
+    "assessment": "Approved"
+  },
+  "overall": "REVIEW_PASS",
+  "fix_instructions": "",
+  "loop_info": {
+    "recovery_window": 1,
+    "current_cycle": 2,
+    "max_cycles": 2,
+    "cycles_remaining": 1,
+    "strategies": [
+      "Correction strategy 1: constrain name search to the canonical purchasable SQL scope before deterministic ID ordering and limiting; expose the total match count and an explicit truncated flag; add tests for inactive rows ahead of an active match and for over-cap purchasable matches.",
+      "Correction strategy 2: scope barcode visibility with Product::$hidden for default serialization while preserving explicit barcode reads in admin and POS response formatters; revert the ProductTest response-contract change and verify B2B/catalog/marketplace serialization remains unchanged."
+    ],
+    "prior_windows": []
+  },
+  "reviewed_sha": "34d0452498b592387f00405743769d0ddbf6fac0"
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "task_id": "T3",
+  "task_name": "Guard B2B Order, invoice, payment, delivery and async mutation paths",
+  "cycle": 2,
+  "timestamp": "2026-11-29T05:15:41Z",
+  "reviewer_mode": "read-only",
+  "reviewer_config": "independent-re-audit-cycle-2",
+  "stage_1": {
+    "status": "PASS",
+    "issues": [],
+    "concerns_addressed": [
+      "The two cycle-1 direct service seams are now guarded: InvoiceService::createForApprovedOrder calls PosOrderNotB2bException::assertB2b before invoice lookup/lock or write, and WhatsAppOutboundService::notifyConfirmedOrder calls it before status/config checks, transaction, message creation, or provider delivery.",
+      "Direct service regressions exercise POS orders with and without an existing invoice and prove stable 409/code behavior plus unchanged ledger; B2B invoice creation/reuse remains functional. Direct WhatsApp regression proves rejection, unchanged ledger, no provider call, and continued B2B send/message behavior.",
+      "Previous cycle's two Important findings are resolved; the prior artifact contained no Minor findings to carry forward."
+    ]
+  },
+  "stage_2": {
+    "status": "PASS",
+    "strengths": [
+      "The shared source guard fails closed for known non-B2B sources, preserves unknown-ID/not-found behavior, and renders the stable 409 b2b_order_required contract. New direct-service guards are at the earliest service boundary, before side effects.",
+      "Inspected all changed application files and searched all callers of createForApprovedOrder, notifyConfirmedOrder, lockOrderForPayment, and assertB2b/assertB2bId. Existing controller, backfill, payment, and wrapper callers retain their B2B behavior; direct regression tests cover both previously identified seams.",
+      "PaymentService source checks remain before outlet/order locks and idempotency lookup, with a second check on the locked row; existing Delivered/Partially Paid validation was not weakened. Backfill source filtering remains before synchronizeAmounts. Generic order/payment source filters remain before count and pagination.",
+      "Fresh focused SQLite verification: `cd apps/api && php artisan test --filter=PosB2bIsolationTest` passed 13 tests / 103 assertions, with no skips. Exact packet filters also passed: `php artisan test --filter=pos_spec_55` 12/86 and `php artisan test --filter=pos_generic_lists` 1/17.",
+      "Fresh related SQLite verification: `cd apps/api && php artisan test --filter=Pos` passed 50 tests / 528 assertions with 4 PostgreSQL-only concurrency scenarios skipped because PostgreSQL was not selected/unavailable; this includes the focused packet tests. No changed T3 test is skipped. The task owner additionally reports isolated PostgreSQL runs for pos_spec_55 (12/86) and pos_generic_lists (1/17), and related SQLite suites (25/166); these PostgreSQL results were not independently rerun in this audit environment.",
+      "The known PrePilotCompatibilityTest outlet-list authorization failure is a reported baseline discrepancy in unchanged authorization behavior, not introduced by this diff. The supplied baseline was not altered or masked.",
+      "No changed application file exceeds approximately 300 lines, no changed function exceeds approximately 50 lines, and no identical logic is duplicated three or more times across the in-scope changes."
+    ],
+    "issues": [],
+    "assessment": "Approved"
+  },
+  "overall": "REVIEW_PASS",
+  "fix_instructions": "",
+  "loop_info": {
+    "recovery_window": 1,
+    "current_cycle": 2,
+    "max_cycles": 2,
+    "cycles_remaining": 1,
+    "strategies": [
+      "Cycle 1 identified the direct InvoiceService and WhatsAppOutboundService entry points as bypasses despite guarded current HTTP callers. Correction cycle added early shared PosOrderNotB2bException guards at both service boundaries and direct regressions for POS rejection, ledger/provider side-effect absence, and retained B2B behavior."
+    ],
+    "prior_windows": []
+  },
+  "reviewed_sha": "140bdb17b1380846ed1cb32fea28332cd47287bd"
+}

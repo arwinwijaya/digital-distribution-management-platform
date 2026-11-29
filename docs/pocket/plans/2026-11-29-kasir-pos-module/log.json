@@ -33,9 +33,10 @@
         {
           "id": "T3",
           "name": "Guard B2B Order, invoice, payment, delivery and async mutation paths",
-          "status": "WAITING",
+          "status": "DONE",
           "depends": "T2",
-          "file": "execution-plan/tasks/T3-guard-b2b-order-invoice-payment-delivery-and-async-mutation-paths.md"
+          "file": "execution-plan/tasks/T3-guard-b2b-order-invoice-payment-delivery-and-async-mutation-paths.md",
+          "done_sha": "140bdb17b1380846ed1cb32fea28332cd47287bd"
         },
         {
           "id": "T4",
@@ -47,9 +48,10 @@
         {
           "id": "T13",
           "name": "Add POS barcode persistence, uniqueness and deterministic lookup",
-          "status": "WAITING",
+          "status": "DONE",
           "depends": "T1",
-          "file": "execution-plan/tasks/T13-add-pos-barcode-persistence-uniqueness-and-deterministic-lookup.md"
+          "file": "execution-plan/tasks/T13-add-pos-barcode-persistence-uniqueness-and-deterministic-lookup.md",
+          "done_sha": "34d0452498b592387f00405743769d0ddbf6fac0"
         }
       ]
     },

@@ -1,0 +1,45 @@
+# API design and route inventory
+
+**AS-IS baseline:** [Route definitions](../../apps/api/routes/api.php) at `649288a`. All paths below are relative to `/api`. This is a capability inventory, not an OpenAPI spec; route middleware and controllers can add authorization and validation not shown here. See the [system design](../../SYSTEM_DESIGN.md) for business invariants and proposals.
+
+## Conventions and boundaries
+
+- Common responses: `{status: "success", data: ...}` and `{status: "error", message|code: ...}`; exceptions may use framework validation/error responses.
+- JWT `auth:api` protects most application routes; `reject.stale_jwt` runs inside the protected group. There are public auth register/login, signed webhook handling (controller verifies HMAC), and public health route.
+- `rbac:<menu>:<read|edit>` appears on most routes; some controllers enforce their own authorization and intentionally lack a menu middleware. Do not infer access solely from this summary.
+- Auth token is a bearer token. Middleware aliases/policy details: root `AGENTS.md` and `SYSTEM_DESIGN.md`.
+- Route contracts, pagination, filters and response schemas vary by endpoint. For example, the order list supports cursor metadata; invoice PDF is not a JSON success payload.
+
+## Route groups (AS-IS)
+
+| Domain | Methods and paths | Gate / notes |
+|---|---|---|
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `PATCH /auth/me`, `POST /auth/logout`, `POST /auth/refresh` | Login/register public; profile routes JWT |
+| Health / provider | `GET /health`, `POST /whatsapp/webhook` | Health public; webhook verifies HMAC in controller |
+| POS read | `GET /pos/lookup` | JWT + `rbac:kasir:edit`; lookup only, no write route |
+| Catalog | `GET /products`, `GET /marketplace/suppliers`, `GET /marketplace/products`, admin product CRUD/prices | Product / marketplace / admin product menu gates |
+| Outlets | `POST /outlets`; admin outlet list, create, update, order history, summary and payment terms | scoped/controller and outlet RBAC; no outlet delete route declared |
+| Sales | `/sales/outlets`, `/sales/orders`, `/sales/my-performance`, `/sales/visits` and visit check-in/out; admin targets/performance | sales and admin menu gates |
+| Users / roles | `/admin/users`, role / finance role changes, `/admin/rbac/matrix` | Some mutations enforced at controller; matrix not `rbac:` guarded in routes |
+| Promotions | `/admin/promotions` CRUD and broadcast | `admin_promotions` read/edit |
+| Orders | `POST /orders`, `GET /orders`, `GET /orders/{id}`, admin aliases, `PUT /orders/{id}/approve`, `PUT /orders/{id}/cancel`; `POST /sales/orders` | order/admin-order RBAC; service owns business rules |
+| Invoices | `GET /invoices`, `GET /invoices/{id}`, `GET /invoices/{id}/pdf`; admin invoice template | invoice and template menu gates |
+| Delivery | `GET /deliveries`, `POST /deliveries`, `GET /deliveries/{id}`, `PATCH /deliveries/{id}/status`, `POST /deliveries/{id}/status`, `PUT /deliveries/{id}`; location, proof and admin tracking routes | delivery and field-ops gates |
+| Payments / finance | `POST /payments`, `GET /payments`, `GET /finance/access`, finance metrics/reminders and credit limit routes | payment/invoice/outlet menu gates; finance diagnostics enforce role in controller |
+| Analytics / AI | dashboard, insight, recommendations, discovery/events, forecast, segmentation; geographic, supplier, stock planning, measurement analytics | Menu/controller gates; deterministic decision support |
+| Recommendation actions | admin action list/create/approve/reject/execute; replenishment plan approve/execute | AI action/supply-chain gates |
+| Messaging | WhatsApp catalog, order notification, retry | `orders:edit`; webhook public with signature check |
+| Operations | readiness, issues, issue detail | `pre_pilot` + operations read |
+| Territory | admin territory list/create/update/assign | RBAC plus controller authorization |
+
+## POS boundary
+
+**IMPLEMENTED:** `GET /pos/lookup` is the only POS-specific API route found. It requires authenticated `kasir:edit`, although the operation is read-only. Product barcode and source foundations exist. `RequirePosWrites` middleware checks `config('pos.writes_enabled')`; `POS_WRITES_ENABLED` defaults false, and the middleware is not attached to an API route. **GAP:** no checkout, hold, void, refund, receipt or cash-verification endpoint. These remain TO-BE; no target payload here is an API contract.
+
+## API change checklist
+
+1. Read route, controller, FormRequest, service, policy/middleware and tests.
+2. Preserve established response and authorization scope; document any new contract explicitly.
+3. Financial/stock changes require transaction, consistent lock order, idempotency and concurrency tests.
+4. POS writes remain unavailable unless explicitly approved and gated; do not infer permission from menu-key presence.
+5. Update route inventory only from source evidence; do not copy secrets/config values.

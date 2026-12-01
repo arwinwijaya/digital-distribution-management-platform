@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
 use App\Models\User;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,6 +36,7 @@ class ProductPriceService
 
             $product->price = $price;
             $product->save();
+            app(AuditLogService::class)->record('product.price_changed', 'product', $product->id, ['old_price' => (string) $oldPrice, 'new_price' => (string) $price], 'success', $actor->id);
 
             return $product->fresh();
         });
@@ -47,7 +49,7 @@ class ProductPriceService
      */
     public function createProduct(array $data): Product
     {
-        return Product::create([
+        $product = Product::create([
             'name' => $data['name'],
             'sku' => $data['sku'],
             'barcode' => $data['barcode'] ?? null,
@@ -57,6 +59,13 @@ class ProductPriceService
             'description' => $data['description'] ?? null,
             'is_active' => $data['is_active'] ?? true,
         ])->fresh();
+
+        if ((int) $product->stock_quantity > 0) {
+            app(StockLedgerService::class)->mirror($product, StockLedgerService::ADJUSTMENT, (int) $product->stock_quantity, 'product', $product->id, Auth::id(), 'Stok awal diinput admin saat produk dibuat');
+        }
+        app(AuditLogService::class)->record('product.created', 'product', $product->id, ['sku' => $product->sku, 'name' => $product->name, 'price' => (string) $product->price]);
+
+        return $product;
     }
 
     /**
@@ -69,10 +78,16 @@ class ProductPriceService
     {
         return DB::transaction(function () use ($productId, $data): Product {
             $product = Product::lockForUpdate()->findOrFail($productId);
+            $previousStock = (int) $product->stock_quantity;
             $product->fill(array_intersect_key($data, array_flip([
                 'name', 'sku', 'barcode', 'stock_quantity', 'category', 'description', 'is_active',
             ])));
             $product->save();
+
+            if ((int) $product->stock_quantity !== $previousStock) {
+                app(StockLedgerService::class)->mirror($product, StockLedgerService::ADJUSTMENT, (int) $product->stock_quantity - $previousStock, 'product', $product->id, Auth::id(), 'Penyesuaian stok lewat edit produk');
+            }
+            app(AuditLogService::class)->record('product.updated', 'product', $product->id, array_intersect_key($data, array_flip(['name', 'sku', 'barcode', 'category', 'is_active', 'stock_quantity'])));
 
             return $product->fresh();
         });

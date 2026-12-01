@@ -92,13 +92,11 @@ describe('Sidebar approved hierarchy', () => {
     expect(hrefFor('Operasi Lapangan')).toBe('/admin/tracking');
   });
 
-  it('marks the current page and flags unimplemented modules', async () => {
+  it('marks the current page', async () => {
     mockRole('admin');
     await renderSidebar();
     await waitFor(() => expect(screen.getByText('Dasbor')).toBeInTheDocument());
     expect(screen.getByText('Dasbor').closest('a')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('Kasir / POS').closest('a')).toHaveTextContent('Belum aktif');
-    expect(screen.getByText('Pesanan').closest('a')).not.toHaveTextContent('Belum aktif');
   });
 
   it('keeps the public /outlets route for non-admin roles', async () => {
@@ -112,9 +110,10 @@ describe('Sidebar approved hierarchy', () => {
     mockRole(role);
     await renderSidebar();
     await waitFor(() => expect(screen.getByText('Worktree')).toBeInTheDocument());
-    for (const label of ['Kasir / POS', 'Persediaan', 'Audit Log', 'Marketplace']) {
+    for (const label of ['Persediaan', 'Audit Log', 'Marketplace']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
+    if (role !== 'finance') expect(screen.queryByText('Kasir / POS')).not.toBeInTheDocument();
   });
 
   it('shows finance exactly the items the default matrix grants', async () => {

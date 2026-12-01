@@ -108,30 +108,31 @@ flowchart LR
 
 ## 6.1 Navigation contract (mandatory)
 
-**IMPLEMENTED (apps/web, verified in running container):** the sidebar renders only from `apps/web/src/lib/navigation.ts` (`NAVIGATION_GROUPS`). Group order, item order, ids and labels below are an approved contract enforced by `src/lib/navigation.test.ts` and `src/components/Sidebar.test.tsx`. Visibility = RBAC menu key not `none`; `availability: 'unavailable'` items are shown to `admin`/`platform_owner` only, flagged "Belum aktif", and their page states the blocker instead of faking functionality.
+**IMPLEMENTED (apps/web, verified in running container):** the sidebar renders only from `apps/web/src/lib/navigation.ts` (`NAVIGATION_GROUPS`). Group order, item order, ids and labels below are an approved contract enforced by `src/lib/navigation.test.ts` and `src/components/Sidebar.test.tsx`. Visibility = RBAC menu key not `none`; `availability: 'unavailable'` is reserved for a registered-but-unimplemented module (admin/platform_owner only, page must state the blocker); **no item is currently unavailable.**
 
 | Group | Menu (id) | Route | RBAC key | Status |
 |---|---|---|---|---|
 | OVERVIEW | Dasbor (`dashboard`) | `/dashboard` | `dashboard` | Existing, working |
 | MASTER DATA | Produk (`products`) | `/products` | `products` | Existing; barcode UI/CRUD gaps |
-| MASTER DATA | Sales Channel (`sales_channel`) | `/sales-channels` (legacy `/marketplace` redirects) | `marketplace` | Renamed existing supplier/product catalogue; **GAP:** no Sales Channel CRUD/entity |
+| MASTER DATA | Sales Channel (`sales_channel`) | `/sales-channels` (legacy `/marketplace` redirects) | `marketplace` (CRUD: `admin_products`) | **IMPLEMENTED:** `sales_channels` table + admin CRUD (referenced channel is deactivated, not deleted) above the existing catalogue; POS orders carry `sales_channel_id`. **GAP:** not yet selectable on B2B orders |
 | MASTER DATA | Outlet / Customer (`customers`) | `/outlets`; `/admin/outlets` for admin/platform_owner | `outlets` | Existing outlet management |
-| TRANSAKSI | Kasir / POS (`kasir`) | `/pos` | `kasir` | **BLOCKED:** page is an unavailable notice; `POS_WRITES_ENABLED` off, `GET /pos/lookup` only |
+| TRANSAKSI | Kasir / POS (`kasir`) | `/pos` | `kasir` | **IMPLEMENTED (cash only), gated by `POS_WRITES_ENABLED`:** barcode/SKU/name scan, cart, buyer + channel + fulfillment (handover/pickup), cash tender/change, receipt (A4/80/58 mm print), history. **GAP:** non-cash (D6), delivery fulfillment, discounts (A2), refunds, hold; dummy-mode simulation |
 | TRANSAKSI | Pesanan (`orders`) | `/orders` | `orders` | Existing B2B order flow |
 | TRANSAKSI | Invoice (`invoices`) | `/invoices` | `invoices` | Existing |
 | TRANSAKSI | Pembayaran (`payments`) | `/payments` | `payments` | Existing; **GAP:** no payment-method CRUD/verify/reverse |
-| DISTRIBUSI | Persediaan (`inventory`) | `/inventory` | none (admin only) | **GAP:** unavailable notice; no stock model, opening balance/deduction rule undecided |
+| DISTRIBUSI | Persediaan (`inventory`) | `/inventory` | `admin_products` | **IMPLEMENTED:** balances (`products.stock_quantity`) + append-only `stock_movements` ledger; manual stock in/out/adjustment (idempotent, no negative balance). **Decision deviation:** the existing order-time deduction is mirrored into the ledger once; no second deduction at delivery. **GAP:** no opening balance is invented; ledger starts at first recorded movement; cancelled-order restock not ledgered |
 | DISTRIBUSI | Pengiriman (`delivery`) | `/delivery` | `delivery` | Existing |
 | OPERASIONAL | Sales (`sales`) | `/sales` | `sales` | Existing |
 | OPERASIONAL | Worktree (`worktree`) | `/worktree` | `worktree` | Existing |
 | OPERASIONAL | Operasi Lapangan (`field_ops`) | `/admin/tracking` | `field_ops` | Existing |
 | SYSTEM | Pengaturan (`settings`) | `/settings` | any of `SETTINGS_HUB_LINKS` keys | Hub linking existing admin/analytics tools; **GAP:** no persisted app settings |
-| SYSTEM | Audit Log (`audit_logs`) | `/audit-logs` | none (admin only) | **GAP:** unavailable notice; no central audit store |
+| SYSTEM | Audit Log (`audit_logs`) | `/audit-logs` | `rbac_matrix` | **IMPLEMENTED:** append-only `audit_logs` (product create/update/price, sales channel CRUD, stock movements, POS checkout), filterable list. **GAP:** no hooks yet for outlet/customer, payment, delivery status, order cancel, settings |
 
 - Admin tools removed from the sidebar (users, RBAC, order approval, prices, promotions, sales performance, drivers, analytics, data intelligence, operations, AI experiments) are reachable from `/settings`. `/supply-chain` and `/ai-actions` were dropped because no page exists (previously dead links).
 - Legacy routes: `/marketplace` → `/sales-channels` (`redirects()` in `next.config.js`, mirrored by `LEGACY_REDIRECTS`).
 - UI: SVG line icons (`components/NavIcon.tsx`), collapsible sidebar (`ddp_sidebar_collapsed` in localStorage), mobile drawer.
-- **GAP (not implemented, needs decisions):** Sales Channel entity/CRUD, POS checkout UI, stock ledger, central audit log, settings persistence, payment-method management, barcode label preview, thermal receipt/PDF output. See §39 for decisions.
+- **GAP (not implemented):** settings persistence, payment-method management, barcode label preview, server-side PDF for POS receipts (browser print/Save-as-PDF only), audit hooks listed above, dummy-mode simulation for POS/Persediaan/Audit/Sales Channel (these pages do no network and block writes in Dummy Mode). See §39.
+- **POS data model (additive migration `2026_12_01_000001`):** `orders.sales_channel_id`, `orders.pos_buyer_outlet_id`, `orders.fulfillment_method`; POS checkout writes Order(`source=pos`, `Paid`, technical seller outlet) + Invoice(`source=pos`, `paid`, number `POS-YYYYMMDD-<orderPk>`) + completed cash Payment in one transaction, with `pos:<user>:<key>` idempotency. New admin modules reuse existing RBAC keys (no catalog change). **GAP:** analytics do not filter `orders.source`, so POS sales count in dashboards under the technical seller outlet; outlet scoring/segmentation exclusion is unverified.
 
 ## 7. Backend application
 
@@ -470,7 +471,7 @@ flowchart TB
 
 ## 32. Current POS implementation boundary
 
-**IMPLEMENTED:** read-only `GET /pos/lookup`; `products.barcode`; `orders.source` and invoice source foundation; `outlets.is_pos_seller` and registry/protection; RBAC `kasir` family; B2B guard; T4 technical seller protection source is present at baseline. T4 test/release status is not asserted. **BLOCKED:** no POS write routes exist. `POS_WRITES_ENABLED` defaults false; the unattached `RequirePosWrites` middleware would return 503 if invoked while disabled. **TO-BE:** checkout, holds, void/refund, receipts, `/kasir` UI, source-filtered analytics and end-to-end tests.
+**IMPLEMENTED:** read-only `GET /pos/lookup`; `products.barcode`; `orders.source` and invoice source foundation; `outlets.is_pos_seller` and registry/protection; RBAC `kasir` family; B2B guard; T4 technical seller protection source is present at baseline. T4 test/release status is not asserted. **UPDATE 2026-12-01:** `POST /pos/checkout` (cash only) now exists behind `rbac:kasir:edit` + `RequirePosWrites` (alias `pos.writes`); see §6.1. The next sentence describes the earlier baseline. **BLOCKED (baseline):** no POS write routes exist. `POS_WRITES_ENABLED` defaults false; the unattached `RequirePosWrites` middleware would return 503 if invoked while disabled. **TO-BE:** checkout, holds, void/refund, receipts, `/kasir` UI, source-filtered analytics and end-to-end tests.
 
 **Spec decision versus assumption:** POS spec D1–D8 are approved constraints as of 2026-11-29; A1–A6 remain unconfirmed. Confirm each before relying on it: A1 role defaults, A2 pricing and discounts, A3 hold persistence/expiry, A4 invoice/receipt numbering, A5 paid-state and B2B exclusions, A6 live/dummy isolation. Preserve the existing dummy/live boundary regardless.
 

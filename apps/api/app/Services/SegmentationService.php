@@ -24,7 +24,7 @@ class SegmentationService
     /** @return array<int, array<string, mixed>> */
     public function segmentAll(): array
     {
-        $outlets = Outlet::query()->where('is_active', true)->orderBy('id')->limit(100)->get(['id', 'name']);
+        $outlets = Outlet::query()->nonTechnical()->where('is_active', true)->orderBy('id')->limit(100)->get(['id', 'name']);
         $signals = $this->signals($outlets->pluck('id'));
 
         return $outlets->map(fn (Outlet $outlet): array => [

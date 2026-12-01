@@ -44,7 +44,7 @@ class GeographicAnalyticsService
     /** Active outlets with territory names, keyed by id. */
     private function fetchOutlets()
     {
-        return Outlet::query()->where('is_active', true)->with('territory')
+        return Outlet::query()->nonTechnical()->where('is_active', true)->with('territory')
             ->orderBy('id')->get()->keyBy('id');
     }
 

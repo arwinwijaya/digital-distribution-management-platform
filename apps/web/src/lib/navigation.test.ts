@@ -43,9 +43,9 @@ describe('navigation contract (approved: 6 groups, 15 items)', () => {
     for (const link of SETTINGS_HUB_LINKS) expect(pageExists(link.href)).toBe(true);
   });
 
-  it('marks blocked modules unavailable (not fully operational)', () => {
-    expect(ADMIN_NAVIGATION.filter(({ availability }) => availability === 'unavailable').map(({ id }) => id))
-      .toEqual(['kasir', 'inventory', 'audit_logs']);
+  it('has no placeholder modules: every item is backed by a real, permission-gated page', () => {
+    expect(ADMIN_NAVIGATION.filter(({ availability }) => availability === 'unavailable')).toEqual([]);
+    for (const entry of ADMIN_NAVIGATION) expect(entry.permission).toBeTruthy();
   });
 
   it('keeps legacy routes as redirects mirrored in next.config.js', () => {
@@ -69,10 +69,10 @@ describe('navigation contract (approved: 6 groups, 15 items)', () => {
     }
   });
 
-  it('does not grant restricted roles blocked modules or admin tools', () => {
+  it('does not grant restricted roles POS, inventory, audit or admin tools', () => {
     for (const role of ['outlet', 'sales', 'driver', 'finance', 'supplier']) {
       const ids = visibleNavigation(getDummyMatrix(role), role).flatMap(({ items }) => items.map(({ id }) => id));
-      expect(ids).not.toEqual(expect.arrayContaining(['kasir']));
+      if (role !== 'finance') expect(ids).not.toContain('kasir'); // finance holds read on `kasir` (history)
       expect(ids).not.toContain('inventory');
       expect(ids).not.toContain('audit_logs');
     }

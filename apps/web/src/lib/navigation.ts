@@ -72,13 +72,13 @@ export const NAVIGATION_GROUPS: readonly NavigationGroup[] = [
     item('customers', 'Outlet / Customer', '/outlets', 'users', 'outlets', { adminHref: '/admin/outlets' }),
   ] },
   { id: 'transactions', label: 'TRANSAKSI', items: [
-    item('kasir', 'Kasir / POS', '/pos', 'scan_barcode', 'kasir', { availability: 'unavailable' }),
+    item('kasir', 'Kasir / POS', '/pos', 'scan_barcode', 'kasir'),
     item('orders', 'Pesanan', '/orders', 'shopping_cart', 'orders'),
     item('invoices', 'Invoice', '/invoices', 'receipt', 'invoices'),
     item('payments', 'Pembayaran', '/payments', 'wallet', 'payments'),
   ] },
   { id: 'distribution', label: 'DISTRIBUSI', items: [
-    item('inventory', 'Persediaan', '/inventory', 'warehouse', undefined, { availability: 'unavailable' }),
+    item('inventory', 'Persediaan', '/inventory', 'warehouse', 'admin_products'),
     item('delivery', 'Pengiriman', '/delivery', 'truck', 'delivery'),
   ] },
   { id: 'operations', label: 'OPERASIONAL', items: [
@@ -88,7 +88,7 @@ export const NAVIGATION_GROUPS: readonly NavigationGroup[] = [
   ] },
   { id: 'system', label: 'SYSTEM', items: [
     item('settings', 'Pengaturan', '/settings', 'settings', SETTINGS_KEYS),
-    item('audit_logs', 'Audit Log', '/audit-logs', 'history', undefined, { availability: 'unavailable' }),
+    item('audit_logs', 'Audit Log', '/audit-logs', 'history', 'rbac_matrix'),
   ] },
 ];
 

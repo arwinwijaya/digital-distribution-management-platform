@@ -144,6 +144,8 @@ class AdminOutletController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]));
 
+        app(\App\Services\AuditLogService::class)->record('outlet.created', 'outlet', $outlet->id, ['name' => $outlet->name, 'is_active' => (bool) $outlet->is_active]);
+
         return response()->json([
             'status' => 'success',
             'data' => $outlet->load('territory'),
@@ -159,6 +161,7 @@ class AdminOutletController extends Controller
 
         $outlet = Outlet::nonTechnical()->findOrFail($id);
         $outlet->update($request->validated());
+        app(\App\Services\AuditLogService::class)->record('outlet.updated', 'outlet', $outlet->id, array_intersect_key($request->validated(), array_flip(['name', 'category', 'is_active', 'territory_id', 'credit_limit'])));
 
         return response()->json([
             'status' => 'success',

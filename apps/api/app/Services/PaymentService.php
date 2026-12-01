@@ -129,6 +129,10 @@ class PaymentService
             $this->reconcileInvoice($invoice, $order->id, $totalCents);
         }
 
+        app(AuditLogService::class)->record('payment.recorded', 'payment', $payment->id, [
+            'order_id' => $payment->order_id, 'amount' => (string) $payment->amount, 'method' => $payment->payment_method,
+        ], 'success', $user->id);
+
         return ['payment' => $payment->load('order'), 'created' => true];
     }
 

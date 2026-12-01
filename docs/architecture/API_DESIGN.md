@@ -17,6 +17,10 @@
 | Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `PATCH /auth/me`, `POST /auth/logout`, `POST /auth/refresh` | Login/register public; profile routes JWT |
 | Health / provider | `GET /health`, `POST /whatsapp/webhook` | Health public; webhook verifies HMAC in controller |
 | POS read | `GET /pos/lookup` | JWT + `rbac:kasir:edit`; lookup only, no write route |
+| POS | `GET /pos/options`, `GET /pos/transactions`, `GET /pos/transactions/{id}/receipt`, `POST /pos/checkout` | JWT + `rbac:kasir` (options/checkout `edit`, history/receipt `read`); checkout also `pos.writes` (503 `pos_writes_disabled` when off). Cash only; body `items[]`, `payment_method=cash`, `amount_received`, `fulfillment` (`handover`/`pickup`), optional `buyer_outlet_id`/`sales_channel_id`, required `idempotency_key`. 201 new / 200 replay |
+| Sales channels | `GET/POST /admin/sales-channels`, `PATCH/DELETE /admin/sales-channels/{id}` | JWT + `rbac:admin_products` (read/edit); DELETE deactivates when referenced by orders |
+| Inventory | `GET /admin/inventory`, `GET/POST /admin/stock-movements` | JWT + `rbac:admin_products`; POST body `product_id`, `type` (`stock_in`/`stock_out`/`adjustment`), `quantity`, `reason`, `idempotency_key`; 422 if balance would go negative |
+| Audit | `GET /admin/audit-logs` | JWT + `rbac:rbac_matrix:read`; filters `action`, `entity_type`, `entity_id`, `user_id` |
 | Catalog | `GET /products`, `GET /marketplace/suppliers`, `GET /marketplace/products`, admin product CRUD/prices | Product / marketplace / admin product menu gates |
 | Outlets | `POST /outlets`; admin outlet list, create, update, order history, summary and payment terms | scoped/controller and outlet RBAC; no outlet delete route declared |
 | Sales | `/sales/outlets`, `/sales/orders`, `/sales/my-performance`, `/sales/visits` and visit check-in/out; admin targets/performance | sales and admin menu gates |

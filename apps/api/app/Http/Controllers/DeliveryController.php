@@ -152,6 +152,8 @@ class DeliveryController extends Controller
             return $delivery;
         });
 
+        app(\App\Services\AuditLogService::class)->record('delivery.status_changed', 'delivery', $delivery->id, ['status' => $data['status'], 'order_id' => $delivery->order_id]);
+
         return response()->json(['status' => 'success', 'data' => $this->format($delivery->fresh(self::RELATIONS))]);
     }
 

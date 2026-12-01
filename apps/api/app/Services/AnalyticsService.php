@@ -47,7 +47,7 @@ class AnalyticsService
             'metrics' => [
                 'orders_total' => (int) ($orderSummary->orders_total ?? 0),
                 'sales_total' => $this->money($orderSummary->sales_total ?? 0),
-                'outlets_total' => (int) Outlet::query()->where('is_active', true)->count(),
+                'outlets_total' => (int) Outlet::query()->nonTechnical()->where('is_active', true)->count(),
                 'products_total' => (int) Product::query()->where('is_active', true)->count(),
                 'payments_total' => $this->money($paymentTotal),
                 'outstanding_total' => $this->money($outstanding),
@@ -452,6 +452,8 @@ class AnalyticsService
     {
         $rows = Order::query()
             ->join('outlets', 'outlets.id', '=', 'orders.outlet_id')
+            // The technical POS seller is not a customer outlet (sales still count in totals).
+            ->where('outlets.is_pos_seller', false)
             ->whereNotIn('orders.status', self::EXCLUDED_ORDER_STATUSES)
             ->whereBetween('orders.created_at', [$start, $end])
             ->selectRaw('outlets.id as outlet_id, outlets.name as outlet_name, COUNT(orders.id) as orders_total, COALESCE(SUM(orders.total_amount), 0) as sales_total')

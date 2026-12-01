@@ -232,6 +232,9 @@ class OrderController extends Controller
         PosOrderNotB2bException::assertB2bId($id);
 
         [$order, $approved] = $this->runApprovalTransaction($id);
+        if ($approved) {
+            app(\App\Services\AuditLogService::class)->record('order.approved', 'order', $order->id, ['order_id' => $order->order_id]);
+        }
 
         return $this->approvalResponse($order, $approved);
     }
@@ -309,6 +312,7 @@ class OrderController extends Controller
     public function cancel(CancelOrderRequest $request, int $id): JsonResponse
     {
         $invoice = $this->invoiceService->cancelOrder($id);
+        app(\App\Services\AuditLogService::class)->record('order.cancelled', 'order', $id, ['invoice_status' => $invoice->status]);
 
         return response()->json([
             'status' => 'success',

@@ -362,6 +362,10 @@ class OrderCreationService
             $orderItem = OrderItem::create(array_merge($item, ['order_id' => $order->id]));
             $product = Product::findOrFail($item['product_id']);
             $this->populateProductSnapshot($orderItem, $product);
+            // Stock was already reserved (decremented) for this item above; mirror it once.
+            app(StockLedgerService::class)->mirror(
+                $product, StockLedgerService::ORDER_DEDUCTION, -(int) $item['quantity'], 'order', $order->id, $salesUserId, 'Pesanan '.$order->order_id,
+            );
         }
 
         OrderStatusHistory::create([

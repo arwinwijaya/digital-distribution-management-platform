@@ -138,7 +138,6 @@ function SidebarNavigation({ pathname, role, authResolved, authenticated, collap
               className={`flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] font-medium transition-colors duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${collapsed ? 'justify-center px-0' : ''} ${isActive ? 'bg-primary-50 text-primary-700 shadow-[inset_3px_0_0_0] shadow-primary-600' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
               <NavIcon name={entry.icon} />
               {!collapsed && <span className="truncate">{entry.label}</span>}
-              {!collapsed && entry.availability === 'unavailable' && <span aria-hidden="true" className="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-[9.5px] font-medium uppercase text-gray-500">Belum aktif</span>}
             </Link>
           </li>;
         })}

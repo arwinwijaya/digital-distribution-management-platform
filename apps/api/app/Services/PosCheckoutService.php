@@ -1,0 +1,266 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Invoice;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
+use App\Models\Outlet;
+use App\Models\Payment;
+use App\Models\Product;
+use App\Models\SalesChannel;
+use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+/**
+ * Cash POS checkout: one transaction creates Order (source=pos, paid), Invoice
+ * (source=pos, paid), a completed cash Payment, stock deduction + ledger rows,
+ * and an audit event. It deliberately bypasses the B2B approval/credit flow,
+ * which rejects POS-source orders by design.
+ *
+ * Money is integer cents; prices are server-authoritative (client prices are
+ * ignored). Retried requests with the same idempotency key return the original
+ * receipt. v1 limits: cash tender only, no discount, handover/pickup only.
+ */
+class PosCheckoutService
+{
+    public const FULFILLMENT = ['handover', 'pickup'];
+
+    public function __construct(
+        private readonly StockLedgerService $ledger,
+        private readonly AuditLogService $audit,
+    ) {}
+
+    /**
+     * @param  array{items: list<array{product_id:int, quantity:int}>, amount_received: string|int|float, fulfillment: string, buyer_outlet_id?: int|null, sales_channel_id?: int|null}  $data
+     * @return array{receipt: array<string, mixed>, created: bool}
+     */
+    public function checkout(array $data, User $cashier, string $idempotencyKey): array
+    {
+        $identity = 'pos:'.$cashier->id.':'.$idempotencyKey;
+        $items = $this->mergeItems($data['items']);
+        $fingerprint = hash('sha256', json_encode([$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null]));
+
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            try {
+                return DB::transaction(fn () => $this->run($data, $items, $cashier, $identity, $fingerprint));
+            } catch (QueryException $exception) {
+                $existing = Order::where('idempotency_key', $identity)->first();
+                if ($existing) {
+                    return ['receipt' => $this->receipt($existing), 'created' => false];
+                }
+                if ($attempt === 2) {
+                    throw $exception;
+                }
+                usleep(10000 * ($attempt + 1));
+            }
+        }
+
+        throw new RuntimeException('Unable to complete POS checkout.');
+    }
+
+    /** @return array<string, mixed> */
+    public function receiptFor(int $orderId): array
+    {
+        return $this->receipt(Order::where('source', Order::SOURCE_POS)->findOrFail($orderId));
+    }
+
+    /**
+     * @param  array<int, int>  $items  product_id => quantity
+     * @return array{receipt: array<string, mixed>, created: bool}
+     */
+    private function run(array $data, array $items, User $cashier, string $identity, string $fingerprint): array
+    {
+        $existing = Order::where('idempotency_key', $identity)->lockForUpdate()->first();
+        if ($existing) {
+            if ($existing->idempotency_payload_hash !== $fingerprint) {
+                throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi sudah dipakai untuk transaksi lain.']);
+            }
+
+            return ['receipt' => $this->receipt($existing), 'created' => false];
+        }
+
+        $seller = Outlet::query()->posSeller()->first();
+        if (! $seller) {
+            throw new RuntimeException('Technical POS seller is not provisioned (php artisan pos:provision-seller).');
+        }
+        $channel = $this->resolveChannel($data['sales_channel_id'] ?? null);
+        $buyer = $this->resolveBuyer($data['buyer_outlet_id'] ?? null);
+
+        // Lock products in id order (stable lock ordering) and price them from the database.
+        ksort($items);
+        $products = Product::query()->whereIn('id', array_keys($items))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $totalCents = 0;
+        $lines = [];
+        foreach ($items as $productId => $quantity) {
+            $product = $products->get($productId);
+            if (! $product || ! Product::query()->purchasable()->whereKey($productId)->exists()) {
+                throw ValidationException::withMessages(['items' => 'Produk tidak tersedia: '.($product?->name ?? "#{$productId}")]);
+            }
+            if ((int) $product->stock_quantity < $quantity) {
+                throw ValidationException::withMessages(['items' => "Stok {$product->name} tidak mencukupi (sisa {$product->stock_quantity})."]);
+            }
+            $unitCents = $this->toCents($product->price);
+            $totalCents += $unitCents * $quantity;
+            $lines[] = [$product, $quantity, $unitCents];
+        }
+
+        $receivedCents = $this->toCents($data['amount_received']);
+        if ($receivedCents < $totalCents) {
+            throw ValidationException::withMessages(['amount_received' => 'Uang diterima kurang dari total belanja.']);
+        }
+
+        $total = $this->fromCents($totalCents);
+        $order = new Order([
+            'order_id' => Order::generateUniqueOrderId(),
+            'outlet_id' => $seller->id,
+            'status' => 'Paid',
+            'total_amount' => $total,
+            'paid_amount' => $total,
+            'commission_percentage' => 0,
+            'idempotency_key' => $identity,
+            'idempotency_payload_hash' => $fingerprint,
+            'discount_amount' => 0,
+        ]);
+        $order->forceFill([
+            'source' => Order::SOURCE_POS,
+            'sales_channel_id' => $channel->id,
+            'pos_buyer_outlet_id' => $buyer?->id,
+            'fulfillment_method' => $data['fulfillment'],
+        ])->save();
+
+        foreach ($lines as [$product, $quantity, $unitCents]) {
+            OrderItem::create([
+                'order_id' => $order->id,
+                'product_id' => $product->id,
+                'product_name_snapshot' => $product->name,
+                'quantity' => $quantity,
+                'unit_price' => $this->fromCents($unitCents),
+                'subtotal' => $this->fromCents($unitCents * $quantity),
+            ]);
+            $product->stock_quantity = (int) $product->stock_quantity - $quantity;
+            $product->save();
+            $this->ledger->mirror($product, StockLedgerService::POS_SALE, -$quantity, 'order', $order->id, $cashier->id, 'Penjualan POS '.$order->order_id);
+        }
+
+        $today = now()->toDateString();
+        $invoice = new Invoice([
+            'order_id' => $order->id,
+            'outlet_id' => $seller->id,
+            'invoice_number' => 'POS-'.now()->format('Ymd').'-'.$order->id,
+            'issue_date' => $today,
+            'due_date' => $today,
+            'total_amount' => $total,
+            'paid_amount' => $total,
+            'balance_amount' => 0,
+            'status' => Invoice::PAID,
+        ]);
+        $invoice->forceFill(['source' => Order::SOURCE_POS])->save();
+
+        Payment::create([
+            'order_id' => $order->id,
+            'outlet_id' => $seller->id,
+            'amount' => $total,
+            'payment_method' => 'cash',
+            'status' => 'completed',
+            'idempotency_key' => substr(hash('sha256', $identity), 0, 64),
+            'receipt_reference' => $invoice->invoice_number,
+        ]);
+
+        OrderStatusHistory::create(['order_id' => $order->id, 'status' => 'Paid', 'notes' => 'POS cash checkout']);
+        $this->audit->record('pos.checkout', 'order', $order->id, [
+            'order_id' => $order->order_id, 'invoice_number' => $invoice->invoice_number, 'total' => $total,
+            'items' => count($lines), 'fulfillment' => $data['fulfillment'], 'channel' => $channel->code,
+        ], 'success', $cashier->id);
+
+        return ['receipt' => $this->receipt($order, $this->fromCents($receivedCents)), 'created' => true];
+    }
+
+    /** @return array<string, mixed> */
+    private function receipt(Order $order, ?string $received = null): array
+    {
+        $order->load(['items', 'outlet']);
+        $invoice = Invoice::where('order_id', $order->id)->first();
+        $buyer = $order->pos_buyer_outlet_id ? Outlet::find($order->pos_buyer_outlet_id) : null;
+        $channel = $order->sales_channel_id ? SalesChannel::find($order->sales_channel_id) : null;
+        $total = (string) $order->total_amount;
+        $received ??= $total;
+
+        return [
+            'order_id' => $order->order_id,
+            'order_pk' => $order->id,
+            'invoice_number' => $invoice?->invoice_number,
+            'invoice_status' => $invoice?->status,
+            'paid_at' => $order->created_at?->toIso8601String(),
+            'sales_channel' => $channel ? ['id' => $channel->id, 'code' => $channel->code, 'name' => $channel->name] : null,
+            'buyer' => $buyer ? ['id' => $buyer->id, 'name' => $buyer->name] : ['name' => 'Walk-in'],
+            'fulfillment' => $order->fulfillment_method,
+            'payment_method' => 'cash',
+            'items' => $order->items->map(fn (OrderItem $item) => [
+                'product_id' => $item->product_id, 'name' => $item->product_name_snapshot,
+                'quantity' => $item->quantity, 'unit_price' => (string) $item->unit_price, 'subtotal' => (string) $item->subtotal,
+            ])->values()->all(),
+            'total' => $total,
+            'amount_received' => $received,
+            'change' => $this->fromCents(max(0, $this->toCents($received) - $this->toCents($total))),
+        ];
+    }
+
+    /**
+     * @param  list<array{product_id:int, quantity:int}>  $items
+     * @return array<int, int>
+     */
+    private function mergeItems(array $items): array
+    {
+        $merged = [];
+        foreach ($items as $item) {
+            $merged[(int) $item['product_id']] = ($merged[(int) $item['product_id']] ?? 0) + (int) $item['quantity'];
+        }
+
+        return $merged;
+    }
+
+    private function resolveChannel(?int $channelId): SalesChannel
+    {
+        $channel = $channelId
+            ? SalesChannel::find($channelId)
+            : SalesChannel::where('code', 'POS-PUSAT')->first();
+        if (! $channel || ! $channel->is_active) {
+            throw ValidationException::withMessages(['sales_channel_id' => 'Sales channel tidak tersedia atau tidak aktif.']);
+        }
+
+        return $channel;
+    }
+
+    private function resolveBuyer(?int $outletId): ?Outlet
+    {
+        if ($outletId === null) {
+            return null;
+        }
+        $buyer = Outlet::query()->nonTechnical()->find($outletId);
+        if (! $buyer) {
+            throw ValidationException::withMessages(['buyer_outlet_id' => 'Outlet pembeli tidak valid.']);
+        }
+
+        return $buyer;
+    }
+
+    private function toCents(mixed $amount): int
+    {
+        $normalized = trim((string) $amount);
+        if (! preg_match('/^(\d+)(?:\.(\d{1,2}))?$/', $normalized, $m)) {
+            throw ValidationException::withMessages(['amount_received' => 'Nilai uang harus maksimal dua desimal.']);
+        }
+
+        return ((int) $m[1]) * 100 + (int) str_pad($m[2] ?? '0', 2, '0');
+    }
+
+    private function fromCents(int $cents): string
+    {
+        return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+    }
+}

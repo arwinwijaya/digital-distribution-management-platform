@@ -93,7 +93,7 @@ describe('RBAC integration — auth → store → sidebar', () => {
     for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet / Customer', 'Sales Channel', 'Pengiriman', 'Sales', 'Worktree']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    for (const label of ['Marketplace', 'Kasir / POS', 'Persediaan', 'Pengaturan', 'Audit Log', 'Analitik', 'Data Intelligence', 'Operasi', 'Approval Pesanan', 'Kelola Akses']) {
+    for (const label of ['Marketplace', 'Persediaan', 'Pengaturan', 'Audit Log', 'Analitik', 'Data Intelligence', 'Operasi', 'Approval Pesanan', 'Kelola Akses']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
   });

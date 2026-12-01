@@ -17,7 +17,13 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\OutletController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\PaymentMethodController;
+use App\Http\Controllers\PosCheckoutController;
 use App\Http\Controllers\PosLookupController;
+use App\Http\Controllers\SalesChannelController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\RecommendationActionController;
@@ -65,6 +71,32 @@ Route::middleware('auth:api')->group(function () {
     Route::middleware('reject.stale_jwt')->group(function () {
     // POS product lookup is a cashier operation, but does not write.
     Route::get('/pos/lookup', [PosLookupController::class, 'lookup'])->middleware('rbac:kasir:edit');
+    Route::get('/pos/options', [PosCheckoutController::class, 'options'])->middleware('rbac:kasir:edit');
+    Route::get('/pos/transactions', [PosCheckoutController::class, 'history'])->middleware('rbac:kasir:read');
+    Route::get('/pos/transactions/{id}/receipt', [PosCheckoutController::class, 'receipt'])->middleware('rbac:kasir:read');
+    // Checkout is the only POS write; it stays dark unless POS_WRITES_ENABLED is on.
+    Route::post('/pos/checkout', [PosCheckoutController::class, 'store'])->middleware(['rbac:kasir:edit', 'pos.writes']);
+
+    // Master data: sales channels (admin-scoped via the product-admin menu key).
+    Route::get('/admin/sales-channels', [SalesChannelController::class, 'index'])->middleware('rbac:admin_products:read');
+    Route::post('/admin/sales-channels', [SalesChannelController::class, 'store'])->middleware('rbac:admin_products:edit');
+    Route::patch('/admin/sales-channels/{id}', [SalesChannelController::class, 'update'])->middleware('rbac:admin_products:edit');
+    Route::delete('/admin/sales-channels/{id}', [SalesChannelController::class, 'destroy'])->middleware('rbac:admin_products:edit');
+
+    // Persediaan: balances + stock ledger.
+    Route::get('/admin/inventory', [InventoryController::class, 'balances'])->middleware('rbac:admin_products:read');
+    Route::get('/admin/stock-movements', [InventoryController::class, 'movements'])->middleware('rbac:admin_products:read');
+    Route::post('/admin/stock-movements', [InventoryController::class, 'store'])->middleware('rbac:admin_products:edit');
+
+    // Pengaturan: app settings + payment method master (admin/platform_owner via `kasir_settings`).
+    Route::get('/admin/settings', [SettingsController::class, 'show'])->middleware('rbac:kasir_settings:read');
+    Route::patch('/admin/settings', [SettingsController::class, 'update'])->middleware('rbac:kasir_settings:edit');
+    Route::get('/admin/payment-methods', [PaymentMethodController::class, 'index'])->middleware('rbac:kasir_settings:read');
+    Route::post('/admin/payment-methods', [PaymentMethodController::class, 'store'])->middleware('rbac:kasir_settings:edit');
+    Route::patch('/admin/payment-methods/{id}', [PaymentMethodController::class, 'update'])->middleware('rbac:kasir_settings:edit');
+
+    // Audit log (admin/platform_owner via the RBAC-matrix menu key).
+    Route::get('/admin/audit-logs', [AuditLogController::class, 'index'])->middleware('rbac:rbac_matrix:read');
 
     // Admin product price management (F3)
     Route::post('/admin/products', [AdminProductController::class, 'store'])->middleware('rbac:admin_products:edit');

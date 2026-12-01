@@ -43,7 +43,9 @@ class StorePaymentRequest extends FormRequest
         return [
             'order_id' => ['required', 'integer', 'exists:orders,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
-            'payment_method' => ['required', 'string', 'in:cash,bank_transfer,bank,transfer,other'],
+            'payment_method' => ['required', 'string', 'in:cash,bank_transfer,bank,transfer,other',
+                // Admins can deactivate a method in Pengaturan; deactivated methods are refused here.
+                \Illuminate\Validation\Rule::exists('payment_methods', 'code')->where('is_active', true)],
             'idempotency_key' => ['required', 'string', 'max:64'],
         ];
     }

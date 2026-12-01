@@ -169,7 +169,8 @@ class Phase9MigrationTest extends TestCase
     private function assertUniqueViolation(\Closure $callback, string $message): void
     {
         try {
-            $callback();
+            // Savepoint: PostgreSQL marks the surrounding test transaction aborted after a failed statement.
+            \Illuminate\Support\Facades\DB::transaction($callback);
             $this->fail($message);
         } catch (QueryException) {
             $this->addToAssertionCount(1);

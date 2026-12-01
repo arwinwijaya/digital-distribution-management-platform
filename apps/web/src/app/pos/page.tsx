@@ -2,12 +2,12 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import AccessNotice, { accessNotice } from '@/components/AccessNotice';
-import { Button, Card, EmptyState, Input, PageHeader, Select, Table } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Table, Textarea } from '@/components/ui';
 import { newIdempotencyKey, rupiah } from '@/lib/admin-api';
 import { useAdminAccess } from '@/lib/use-admin-access';
 import {
-  addToCart, cartTotalCents, loadPosHistory, loadPosOptions, loadReceipt, lookupProduct, submitCheckout,
-  type PosHistoryRow, type PosOptions, type PosProduct, type Receipt,
+  addToCart, cartTotalCents, loadPosHistory, loadPosOptions, loadReceipt, lookupProduct, refundTransaction, submitCheckout,
+  type PosHistoryRow, type PosOptions, type PosProduct, type Receipt, type RefundInput,
 } from './api';
 
 type Line = { product: PosProduct; quantity: number };
@@ -31,6 +31,8 @@ export default function PosPage() {
   const [method, setMethod] = useState('cash');
   const [reference, setReference] = useState('');
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [refundTarget, setRefundTarget] = useState<Receipt | null>(null);
+  const [voidOpen, setVoidOpen] = useState(false);
   const [paper, setPaper] = useState<'a4' | '80' | '58'>('80');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -163,6 +165,7 @@ export default function PosPage() {
                 ]}
               />
             </Card>
+            {cart.length > 0 && canCheckout && <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => setVoidOpen(true)} data-testid="pos-void">Batalkan keranjang (void)</Button></div>}
           </div>
 
           <div className="space-y-4">
@@ -194,6 +197,18 @@ export default function PosPage() {
           </div>
         </div>
 
+        <Modal open={voidOpen} onClose={() => setVoidOpen(false)} title="Batalkan keranjang?" footer={<>
+          <Button variant="ghost" onClick={() => setVoidOpen(false)}>Kembali</Button>
+          <Button variant="danger" onClick={() => { setCart([]); setReceived(''); setReference(''); setChoices([]); setVoidOpen(false); scanRef.current?.focus(); }} data-testid="pos-void-confirm">Ya, batalkan</Button>
+        </>}>
+          <p>Keranjang ini belum dibayar, jadi pembatalan tidak membuat transaksi, pembayaran, refund, atau perubahan stok. Isi keranjang dihapus dari layar ini.</p>
+        </Modal>
+        <RefundDialog receipt={refundTarget} onClose={() => setRefundTarget(null)} onConfirm={async (input) => {
+          if (!access.token || !refundTarget) return;
+          const done = await refundTransaction(access.token, refundTarget.order_pk, input);
+          setRefundTarget(null); setReceipt(done); await refreshHistory(access.token);
+        }} />
+
         {receipt && <ReceiptView receipt={receipt} settings={options?.settings} paper={paper} onPaper={setPaper} onClose={() => { setReceipt(null); scanRef.current?.focus(); }} />}
 
         <Card className="mt-8 p-4">
@@ -206,8 +221,13 @@ export default function PosPage() {
               { key: 'order', header: 'Pesanan', render: (row) => row.order_id },
               { key: 'time', header: 'Waktu', render: (row) => row.created_at ? new Date(row.created_at).toLocaleString('id-ID') : '—' },
               { key: 'total', header: 'Total', className: 'text-right', render: (row) => rupiah(row.total) },
-              { key: 'status', header: 'Status', render: (row) => row.status },
-              { key: 'view', header: '', render: (row) => <Button size="sm" variant="secondary" onClick={() => access.token && void loadReceipt(access.token, row.id).then(setReceipt).catch((e) => setError(e instanceof Error ? e.message : 'Struk tidak dapat dimuat.'))}>Struk</Button> },
+              { key: 'status', header: 'Status', render: (row) => row.refunded ? <Badge variant="gray">Direfund</Badge> : row.status },
+              { key: 'view', header: '', render: (row) => (
+                <span className="flex gap-1.5">
+                  <Button size="sm" variant="secondary" onClick={() => access.token && void loadReceipt(access.token, row.id).then(setReceipt).catch((e) => setError(e instanceof Error ? e.message : 'Struk tidak dapat dimuat.'))}>Struk</Button>
+                  {options?.can_refund && !row.refunded && <Button size="sm" variant="danger" disabled={!options.writes_enabled} data-testid={`pos-refund-${row.id}`} onClick={() => access.token && void loadReceipt(access.token, row.id).then(setRefundTarget).catch((e) => setError(e instanceof Error ? e.message : 'Transaksi tidak dapat dimuat.'))}>Refund</Button>}
+                </span>
+              ) },
             ]}
           />
         </Card>
@@ -253,9 +273,76 @@ function ReceiptView({ receipt, settings, paper, onPaper, onClose }: { receipt: 
         <div className="flex justify-between"><span>{receipt.payment_method === 'cash' ? 'Tunai' : receipt.payment_method.replace('_', ' ')}</span><span>{rupiah(receipt.amount_received)}</span></div>
         {receipt.verification_reference && <div className="flex justify-between"><span>Ref</span><span>{receipt.verification_reference}</span></div>}
         {receipt.payment_method === 'cash' && <div className="flex justify-between"><span>Kembali</span><span>{rupiah(receipt.change)}</span></div>}
-        <p className="mt-2 text-center">Status: {receipt.invoice_status === 'paid' ? 'LUNAS' : receipt.invoice_status}</p>
+        <p className="mt-2 text-center">Status: {receipt.refund ? 'DIREFUND PENUH' : receipt.invoice_status === 'paid' ? 'LUNAS' : receipt.invoice_status}</p>
+        {receipt.refund && <div className="mt-1 border-t border-dashed pt-1" data-testid="receipt-refund">
+          <div className="flex justify-between font-bold"><span>REFUND</span><span>{rupiah(receipt.refund.amount)}</span></div>
+          <div>Alasan: {receipt.refund.reason}</div>
+          <div>Ref: {receipt.refund.reference}</div>
+          <div>Stok kembali: {receipt.refund.items.reduce((sum, item) => sum + item.quantity_restocked, 0)} unit</div>
+          <div>Dana dikembalikan di luar sistem</div>
+        </div>}
         <p className="text-center">{settings?.receipt_footer ?? 'Terima kasih'}</p>
       </div>
     </Card>
+  );
+}
+
+/**
+ * Full refund of a paid POS transaction (D7/D8). Records the refund and restocks ONLY the units the cashier states
+ * were physically returned and are saleable (default 0). The system never moves money: how the funds were returned
+ * is the actor's own reference text, and no provider reference is generated.
+ */
+function RefundDialog({ receipt, onClose, onConfirm }: { receipt: Receipt | null; onClose: () => void; onConfirm: (input: RefundInput) => Promise<void> }) {
+  const [reason, setReason] = useState('');
+  const [reference, setReference] = useState('');
+  const [returned, setReturned] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const key = useRef(newIdempotencyKey());
+  useEffect(() => { setReason(''); setReference(''); setReturned({}); setError(''); key.current = newIdempotencyKey(); }, [receipt?.order_pk]);
+  if (!receipt) return null;
+
+  const quantity = (id: number, sold: number) => Math.min(sold, Math.max(0, Math.floor(Number(returned[id] ?? 0)) || 0));
+  const valid = reason.trim().length >= 5 && reference.trim().length >= 1;
+
+  async function submit() {
+    if (!receipt) return;
+    setBusy(true); setError('');
+    try {
+      await onConfirm({
+        reason: reason.trim(), reference: reference.trim(), idempotency_key: key.current,
+        items: receipt.items.filter((item) => item.order_item_id).map((item) => ({ order_item_id: item.order_item_id as number, quantity_restocked: quantity(item.order_item_id as number, item.quantity) })),
+      });
+    } catch (e) { setError(e instanceof Error ? e.message : 'Refund gagal diproses.'); } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={() => { if (!busy) onClose(); }} title={`Refund penuh — ${receipt.order_id}`} footer={<>
+      <Button variant="ghost" onClick={onClose} disabled={busy}>Batal</Button>
+      <Button variant="danger" disabled={busy || !valid} onClick={() => void submit()} data-testid="refund-confirm">{busy ? 'Memproses...' : 'Catat refund penuh'}</Button>
+    </>}>
+      <div className="space-y-3">
+        <p className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs">
+          Refund penuh mencatat pengembalian {rupiah(receipt.total)} atas transaksi ini (metode asal: {receipt.payment_method.replace('_', ' ')}{receipt.verification_reference ? `, ref ${receipt.verification_reference}` : ''}).
+          Transaksi, invoice, dan pembayaran asli tidak diubah. Sistem hanya mencatat refund: pengembalian dana dilakukan dan dikonfirmasi di luar sistem, dan tidak ada referensi penyedia pembayaran yang dibuat otomatis.
+        </p>
+        {error && <p role="alert" className="rounded-lg border border-danger-200 bg-danger-50 p-2 text-danger-700">{error}</p>}
+        <table className="w-full text-xs">
+          <thead><tr className="text-left text-gray-500"><th className="py-1">Barang</th><th>Terjual</th><th>Kembali layak jual</th></tr></thead>
+          <tbody>
+            {receipt.items.map((item) => (
+              <tr key={item.order_item_id ?? item.product_id}>
+                <td className="py-1">{item.name}</td>
+                <td>{item.quantity}</td>
+                <td><input type="number" min={0} max={item.quantity} aria-label={`Kembali layak jual ${item.name}`} className="w-20 rounded border border-gray-200 px-2 py-1" value={returned[item.order_item_id ?? 0] ?? '0'} onChange={(e) => setReturned((current) => ({ ...current, [item.order_item_id ?? 0]: e.target.value }))} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="text-xs text-gray-500" data-testid="refund-stock-note">Hanya barang yang benar-benar dikembalikan dan layak jual masuk stok. Isi 0 bila barang tidak kembali, rusak, atau habis dipakai: stok tidak berubah.</p>
+        <Textarea label="Alasan refund (wajib, min. 5 karakter)" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="refund-reason" />
+        <Input label="Referensi pengembalian dana (wajib, juga untuk tunai)" maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="mis. Tunai dikembalikan di kasir / bukti transfer" data-testid="refund-reference" />
+      </div>
+    </Modal>
   );
 }

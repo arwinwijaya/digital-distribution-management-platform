@@ -208,6 +208,8 @@ final class PaymentConcurrencyHttp
         $environment['ORDER_CONCURRENCY_BARRIER_NAME'] = 'payment';
         $environment['ORDER_CONCURRENCY_BARRIER_PARTICIPANT'] = $participant;
         $environment['ORDER_CONCURRENCY_BARRIER_SECTIONS'] = 'payment';
+        // The refund race goes through the POS write gate; enable it for the isolated worker servers only.
+        $environment['POS_WRITES_ENABLED'] = 'true';
 
         return $environment;
     }

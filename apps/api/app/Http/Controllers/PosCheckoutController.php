@@ -29,6 +29,14 @@ class PosCheckoutController extends Controller
         return response()->json(['status' => 'success', 'data' => $result['receipt']], $result['created'] ? 201 : 200);
     }
 
+    /** Full refund of a paid POS transaction (D7/D8). `kasir_refund:edit`; reason and reference required. */
+    public function refund(\App\Http\Requests\PosRefundRequest $request, int $id, \App\Services\PosRefundService $refunds): JsonResponse
+    {
+        $result = $refunds->refund($id, $request->validated(), $request->user());
+
+        return response()->json(['status' => 'success', 'data' => $result['receipt']], $result['replayed'] ? 200 : 201);
+    }
+
     public function receipt(int $id): JsonResponse
     {
         return response()->json(['status' => 'success', 'data' => $this->checkout->receiptFor($id)]);
@@ -38,13 +46,14 @@ class PosCheckoutController extends Controller
     public function history(Request $request): JsonResponse
     {
         $limit = min(max((int) $request->query('limit', 20), 1), 100);
-        $page = Order::query()->where('source', Order::SOURCE_POS)->orderByDesc('id')->paginate($limit);
+        $page = Order::query()->where('source', Order::SOURCE_POS)->withExists(['posRefund as refunded'])->orderByDesc('id')->paginate($limit);
 
         return response()->json([
             'status' => 'success',
             'data' => collect($page->items())->map(fn (Order $order) => [
                 'id' => $order->id, 'order_id' => $order->order_id, 'total' => (string) $order->total_amount,
                 'status' => $order->status, 'fulfillment' => $order->fulfillment_method, 'created_at' => $order->created_at?->toIso8601String(),
+                'refunded' => (bool) $order->refunded,
             ])->values(),
             'meta' => ['page' => $page->currentPage(), 'limit' => $limit, 'total' => $page->total(), 'has_more' => $page->hasMorePages()],
         ]);
@@ -57,6 +66,7 @@ class PosCheckoutController extends Controller
             'writes_enabled' => (bool) config('pos.writes_enabled', false),
             'settings' => app(\App\Services\SettingsService::class)->all(),
             'payment_methods' => \App\Models\PaymentMethod::where('is_active', true)->orderBy('id')->get(['code', 'name', 'type']),
+            'can_refund' => \App\Models\RoleMenuAccess::rank(\App\Models\RoleMenuAccess::query()->where('role', request()->user()->role)->where('menu_key', 'kasir_refund')->value('level') ?? 'none') >= \App\Models\RoleMenuAccess::rank('edit'),
             'can_verify_noncash' => \App\Models\RoleMenuAccess::rank(\App\Models\RoleMenuAccess::query()->where('role', request()->user()->role)->where('menu_key', 'kasir_verify')->value('level') ?? 'none') >= \App\Models\RoleMenuAccess::rank('edit'),
             'seller_provisioned' => Outlet::query()->posSeller()->exists(),
             'sales_channels' => SalesChannel::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'type']),

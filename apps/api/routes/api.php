@@ -75,6 +75,8 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/pos/options', [PosCheckoutController::class, 'options'])->middleware('rbac:kasir:edit');
     Route::get('/pos/transactions', [PosCheckoutController::class, 'history'])->middleware('rbac:kasir:read');
     Route::get('/pos/transactions/{id}/receipt', [PosCheckoutController::class, 'receipt'])->middleware('rbac:kasir:read');
+    // D7/D8: full refund after payment. Dedicated permission, behind the same write gate as checkout.
+    Route::post('/pos/transactions/{id}/refund', [PosCheckoutController::class, 'refund'])->middleware(['rbac:kasir_refund:edit', 'pos.writes']);
     // Checkout is the only POS write; it stays dark unless POS_WRITES_ENABLED is on.
     Route::post('/pos/checkout', [PosCheckoutController::class, 'store'])->middleware(['rbac:kasir:edit', 'pos.writes']);
 

@@ -68,6 +68,11 @@ class Order extends Model
     /**
      * Get the items for the order.
      */
+    public function posRefund(): HasOne
+    {
+        return $this->hasOne(PosRefund::class);
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);

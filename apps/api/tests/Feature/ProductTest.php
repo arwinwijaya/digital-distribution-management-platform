@@ -48,13 +48,25 @@ class ProductTest extends TestCase
      */
     public function beginDatabaseTransaction(): void
     {
-        if ($this->allowOrphanSupplierFixtures) {
+        $driver = $this->app->make('db')->connection()->getDriverName();
+        if ($this->allowOrphanSupplierFixtures && $driver === 'sqlite') {
             $this->app->make('db')->connection()->getSchemaBuilder()->disableForeignKeyConstraints();
         }
 
         $this->refreshBeginDatabaseTransaction();
 
-        if ($this->allowOrphanSupplierFixtures) {
+        if ($this->allowOrphanSupplierFixtures && $driver === 'pgsql') {
+            // Laravel's PostgreSQL "disable foreign keys" is `SET CONSTRAINTS ALL DEFERRED`, which does nothing for
+            // non-deferrable keys. A real orphan (legacy corruption the schema forbids) needs the FK triggers off:
+            // SET LOCAL lasts only for this test's transaction and the constraint stays declared in the schema.
+            try {
+                $this->app->make('db')->connection()->statement("SET LOCAL session_replication_role = 'replica'");
+            } catch (\Throwable $exception) {
+                $this->markTestSkipped('Orphan supplier fixtures need a PostgreSQL role allowed to set session_replication_role: '.$exception->getMessage());
+            }
+        }
+
+        if ($this->allowOrphanSupplierFixtures && $driver === 'sqlite') {
             $this->beforeApplicationDestroyed(function () {
                 foreach (RefreshDatabaseState::$inMemoryConnections as $pdo) {
                     if ($pdo instanceof \PDO) {

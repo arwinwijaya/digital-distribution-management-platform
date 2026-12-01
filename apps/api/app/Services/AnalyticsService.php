@@ -5,18 +5,24 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\Payment;
+use App\Models\PaymentReversal;
 use App\Models\Product;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class AnalyticsService
 {
     public const MAX_DATE_RANGE_DAYS = 366;
+
     public const MAX_TREND_BUCKETS = 366;
+
     public const OUTLET_PERFORMANCE_LIMIT = 10;
 
     private const EXCLUDED_ORDER_STATUSES = ['Cancelled', 'Canceled', 'Rejected', 'Invalid'];
+
     private const OUTSTANDING_ORDER_STATUSES = ['New', 'Confirmed', 'Delivered', 'Partially Paid'];
 
     private const NEEDS_ATTENTION_LIMIT = 5;
@@ -38,8 +44,7 @@ class AnalyticsService
             ->selectRaw('COALESCE(SUM(CASE WHEN total_amount > paid_amount THEN total_amount - paid_amount ELSE 0 END), 0) as outstanding_total')
             ->value('outstanding_total');
 
-        $payments = $this->paymentQuery($start, $end);
-        $paymentTotal = (clone $payments)->sum('payments.amount');
+        $paymentTotal = $this->netCollections($start, $end);
 
         $outletPerformance = $this->outletPerformance($start, $end);
 
@@ -324,7 +329,7 @@ class AnalyticsService
         $outstanding = $this->outstandingOrderQuery($start, $end)
             ->selectRaw('COALESCE(SUM(CASE WHEN total_amount > paid_amount THEN total_amount - paid_amount ELSE 0 END), 0) as outstanding_total')
             ->value('outstanding_total');
-        $paymentTotal = $this->paymentQuery($start, $end)->sum('payments.amount');
+        $paymentTotal = $this->netCollections($start, $end);
 
         return [
             'orders_total' => (int) ($orderSummary->orders_total ?? 0),
@@ -380,6 +385,8 @@ class AnalyticsService
     {
         return Order::query()
             ->whereNotIn('status', self::EXCLUDED_ORDER_STATUSES)
+            // D8: a fully refunded POS sale is removed from the period it was made in (no negative sales later).
+            ->whereDoesntHave('posRefund')
             ->whereBetween('created_at', [$start, $end]);
     }
 
@@ -390,13 +397,67 @@ class AnalyticsService
             ->whereBetween('created_at', [$start, $end]);
     }
 
+    /**
+     * Gross collections realized in the window, by FINANCIAL EFFECTIVE DATE: when the payment became effective,
+     * i.e. `verified_at` (reviewer verification, trusted cash, POS checkout) and, for payments applied before the
+     * lifecycle existed, their original `created_at`. Pending and rejected payments are never collections. A payment
+     * that was LATER reversed stays in the period it was collected in; the reversal is reported separately in its own
+     * period (see `reversalQuery`). A refunded POS sale is excluded entirely (D8 restates the original period).
+     * Day boundaries are calendar days in APP_TIMEZONE (all timestamps are stored in that zone).
+     */
     private function paymentQuery(CarbonInterface $start, CarbonInterface $end): Builder
     {
         return Payment::query()
             ->join('orders', 'orders.id', '=', 'payments.order_id')
-            ->where('payments.status', 'completed')
+            ->whereIn('payments.status', [Payment::STATUS_VERIFIED, Payment::STATUS_REVERSED])
             ->whereNotIn('orders.status', self::EXCLUDED_ORDER_STATUSES)
-            ->whereBetween('payments.created_at', [$start, $end]);
+            ->whereNotExists(fn ($refund) => $refund->select(DB::raw(1))->from('pos_refunds')->whereColumn('pos_refunds.order_id', 'payments.order_id'))
+            ->whereRaw('COALESCE(payments.verified_at, payments.created_at) BETWEEN ? AND ?', [$start, $end]);
+    }
+
+    /** Reversals posted in the window (B2B): the adjustment lands in the reversal's own period. */
+    private function reversalQuery(CarbonInterface $start, CarbonInterface $end): Builder
+    {
+        return PaymentReversal::query()
+            ->join('payments', 'payments.id', '=', 'payment_reversals.payment_id')
+            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->whereNotIn('orders.status', self::EXCLUDED_ORDER_STATUSES)
+            ->whereBetween('payment_reversals.created_at', [$start, $end]);
+    }
+
+    /** Net collections in the window = gross collected in it minus reversals posted in it (cumulative net = effective payments). */
+    private function netCollections(CarbonInterface $start, CarbonInterface $end): string
+    {
+        $gross = $this->decimalToCents($this->paymentQuery($start, $end)->sum('payments.amount'));
+        $reversed = $this->decimalToCents($this->reversalQuery($start, $end)->sum('payment_reversals.amount'));
+
+        return $this->moneyFromCents($gross - $reversed);
+    }
+
+    /**
+     * Net collections per calendar day: gross by effective date minus reversals by reversal date.
+     *
+     * @return Collection<int, object{period: string, payments_total: string}>
+     */
+    private function netCollectionRowsByDay(CarbonInterface $start, CarbonInterface $end)
+    {
+        $cents = [];
+        $gross = $this->paymentQuery($start, $end)
+            ->selectRaw('DATE(COALESCE(payments.verified_at, payments.created_at)) as period, COALESCE(SUM(payments.amount), 0) as total')
+            ->groupByRaw('DATE(COALESCE(payments.verified_at, payments.created_at))')->get();
+        foreach ($gross as $row) {
+            $cents[(string) $row->period] = ($cents[(string) $row->period] ?? 0) + $this->decimalToCents($row->total);
+        }
+        $reversed = $this->reversalQuery($start, $end)
+            ->selectRaw('DATE(payment_reversals.created_at) as period, COALESCE(SUM(payment_reversals.amount), 0) as total')
+            ->groupByRaw('DATE(payment_reversals.created_at)')->get();
+        foreach ($reversed as $row) {
+            $cents[(string) $row->period] = ($cents[(string) $row->period] ?? 0) - $this->decimalToCents($row->total);
+        }
+        ksort($cents);
+
+        return collect($cents)->map(fn (int $value, string $period) => (object) ['period' => $period, 'payments_total' => $this->moneyFromCents($value)])
+            ->values()->take(self::MAX_TREND_BUCKETS);
     }
 
     /** @return array<int, array<string, int|string>> */
@@ -409,12 +470,7 @@ class AnalyticsService
             ->limit(self::MAX_TREND_BUCKETS)
             ->get();
 
-        $paymentRows = $this->paymentQuery($start, $end)
-            ->selectRaw('DATE(payments.created_at) as period, COALESCE(SUM(payments.amount), 0) as payments_total')
-            ->groupByRaw('DATE(payments.created_at)')
-            ->orderBy('period')
-            ->limit(self::MAX_TREND_BUCKETS)
-            ->get();
+        $paymentRows = $this->netCollectionRowsByDay($start, $end);
 
         $grouped = [];
         foreach ($orderRows as $row) {
@@ -428,6 +484,7 @@ class AnalyticsService
         }
 
         ksort($grouped);
+
         return array_map(function (array $row, string $period): array {
             return [
                 'period' => $period,

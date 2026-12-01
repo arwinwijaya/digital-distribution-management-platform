@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PosSellerNotProvisionedException;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -9,8 +10,9 @@ use App\Models\OrderStatusHistory;
 use App\Models\Outlet;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
-use App\Models\RoleMenuAccess;
+use App\Models\PosRefund;
 use App\Models\Product;
+use App\Models\RoleMenuAccess;
 use App\Models\SalesChannel;
 use App\Models\User;
 use Illuminate\Database\QueryException;
@@ -69,7 +71,7 @@ class PosCheckoutService
             } catch (\Throwable $failure) {
                 // Funds may already have been received externally: leave a traceable exception record
                 // (after the rollback) for operations to reconcile. Nothing here claims a refund.
-                $this->auditNonCashFailure($nonCash, $cashier, $method->code, $reference, $data, $failure instanceof \Illuminate\Validation\ValidationException ? 'validation:'.implode('|', array_keys($failure->errors())) : class_basename($failure));
+                $this->auditNonCashFailure($nonCash, $cashier, $method->code, $reference, $data, $failure instanceof ValidationException ? 'validation:'.implode('|', array_keys($failure->errors())) : class_basename($failure));
                 throw $failure;
             }
         }
@@ -100,7 +102,7 @@ class PosCheckoutService
 
         $seller = Outlet::query()->posSeller()->first();
         if (! $seller) {
-            throw new \App\Exceptions\PosSellerNotProvisionedException('Technical POS seller is not provisioned (php artisan pos:provision-seller).');
+            throw new PosSellerNotProvisionedException('Technical POS seller is not provisioned (php artisan pos:provision-seller).');
         }
         $channel = $this->resolveChannel($data['sales_channel_id'] ?? null);
         $buyer = $this->resolveBuyer($data['buyer_outlet_id'] ?? null);
@@ -234,8 +236,9 @@ class PosCheckoutService
             'fulfillment' => $order->fulfillment_method,
             'payment_method' => $payment?->payment_method ?? 'cash',
             'verification_reference' => $payment?->verification_reference,
+            'refund' => $this->refundSummary($order),
             'items' => $order->items->map(fn (OrderItem $item) => [
-                'product_id' => $item->product_id, 'name' => $item->product_name_snapshot,
+                'order_item_id' => $item->id, 'product_id' => $item->product_id, 'name' => $item->product_name_snapshot,
                 'quantity' => $item->quantity, 'unit_price' => (string) $item->unit_price, 'subtotal' => (string) $item->subtotal,
             ])->values()->all(),
             'total' => $total,
@@ -281,6 +284,33 @@ class PosCheckoutService
         }
 
         return $buyer;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function refundSummary(Order $order): ?array
+    {
+        $refund = PosRefund::with(['items', 'refundedBy:id,name'])->where('order_id', $order->id)->first();
+        if (! $refund) {
+            return null;
+        }
+        $names = $order->items->keyBy('id');
+
+        return [
+            'id' => $refund->id,
+            'amount' => (string) $refund->amount,
+            'payment_method' => $refund->payment_method,
+            'reason' => $refund->reason,
+            'reference' => $refund->reference,
+            'refunded_at' => $refund->created_at?->toIso8601String(),
+            'refunded_by' => $refund->refundedBy?->name,
+            // The system records the refund; returning the money itself is done and confirmed outside it.
+            'funds_returned_outside_system' => true,
+            'items' => $refund->items->map(fn ($item) => [
+                'name' => $names->get($item->order_item_id)?->product_name_snapshot,
+                'quantity_sold' => $item->quantity_sold,
+                'quantity_restocked' => $item->quantity_restocked,
+            ])->values()->all(),
+        ];
     }
 
     /** D6: only an actor holding `kasir_verify` (edit) may attest a non-cash payment. Denials are audited. */

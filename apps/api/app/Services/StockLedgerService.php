@@ -26,6 +26,8 @@ class StockLedgerService
 
     public const POS_SALE = 'pos_sale';
 
+    public const POS_REFUND = 'pos_refund';
+
     /**
      * Manual movement under a row lock. `stock_in`/`stock_out` take a positive
      * quantity; `adjustment` takes a signed non-zero change. A retried
@@ -74,6 +76,21 @@ class StockLedgerService
                 'user_id' => $userId,
                 'idempotency_key' => $idempotencyKey,
             ]);
+        });
+    }
+
+    /**
+     * Return goods that were physically returned AND saleable to stock after a POS refund. Locks the product,
+     * increases the balance and writes the ledger row in one step so refund and ledger can never disagree.
+     */
+    public function restock(int $productId, int $quantity, string $referenceType, int $referenceId, ?int $userId, string $reason): StockMovement
+    {
+        return DB::transaction(function () use ($productId, $quantity, $referenceType, $referenceId, $userId, $reason): StockMovement {
+            $product = Product::lockForUpdate()->findOrFail($productId);
+            $product->stock_quantity = (int) $product->stock_quantity + abs($quantity);
+            $product->save();
+
+            return $this->mirror($product, self::POS_REFUND, abs($quantity), $referenceType, $referenceId, $userId, $reason);
         });
     }
 

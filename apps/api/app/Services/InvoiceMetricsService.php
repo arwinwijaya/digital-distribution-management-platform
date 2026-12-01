@@ -115,7 +115,8 @@ class InvoiceMetricsService
     {
         $latestPayments = Payment::query()
             ->select('order_id')
-            ->selectRaw('MAX(payments.created_at) as final_payment_at')
+            // Financial effective date (verification), not submission; legacy rows fall back to created_at.
+            ->selectRaw('MAX(COALESCE(payments.verified_at, payments.created_at)) as final_payment_at')
             ->where('payments.status', 'completed')
             ->where('payments.amount', '>', 0)
             ->groupBy('order_id');
@@ -156,15 +157,15 @@ class InvoiceMetricsService
             ->join('invoices', 'invoices.id', '=', 'invoice_reminders.invoice_id')
             ->where('invoice_reminders.event_date', '>=', $startDate)
             ->where('invoice_reminders.event_date', '<=', $endDate)
-            ->where(function (Builder $query) use ($outletId): void {
+            ->where(function (Builder $query): void {
                 $query->where('invoice_reminders.status', InvoiceReminder::FAILED)
-                    ->orWhere(function (Builder $query) use ($outletId): void {
+                    ->orWhere(function (Builder $query): void {
                         $query->where('invoice_reminders.status', InvoiceReminder::SENT)
                             ->whereNotNull('invoice_reminders.sent_at');
                     });
             })
             ->when($outletId !== null, fn (Builder $query) => $query->where('invoices.outlet_id', $outletId))
-            ->selectRaw("CASE WHEN invoice_reminders.status = ? THEN ? ELSE ? END as category", [InvoiceReminder::SENT, 'sent', 'failed'])
+            ->selectRaw('CASE WHEN invoice_reminders.status = ? THEN ? ELSE ? END as category', [InvoiceReminder::SENT, 'sent', 'failed'])
             ->selectRaw('COUNT(*) as aggregate_count')
             ->groupBy('category')
             ->pluck('aggregate_count', 'category');
@@ -178,6 +179,7 @@ class InvoiceMetricsService
     private function number(mixed $value): int|float
     {
         $number = round((float) ($value ?? 0), 2);
+
         return $number == 0.0 ? 0 : $number;
     }
 }

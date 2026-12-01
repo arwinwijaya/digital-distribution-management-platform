@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 class OrderListFilters
 {
     private const ALLOWED_QUERY_KEYS = [
-        'limit', 'cursor', 'sort', 'order', 'outlet_id', 'status', 'start', 'end', 'include_channel',
+        'limit', 'cursor', 'sort', 'order', 'outlet_id', 'status', 'start', 'end', 'include_channel', 'sales_channel_id',
     ];
 
     private const CANONICAL_STATUSES = ['New', 'Confirmed', 'Delivered', 'Partially Paid', 'Paid', 'Cancelled', 'Canceled'];
@@ -28,6 +28,7 @@ class OrderListFilters
         $filters = [];
 
         $this->validateOutletId($request, $errors, $filters);
+        $this->validateChannelId($request, $errors, $filters);
         $this->validateStatus($request, $errors, $filters);
         $this->validateDates($request, $errors, $filters);
 
@@ -35,12 +36,16 @@ class OrderListFilters
     }
 
     /**
-     * @param array{outlet_id?:int,statuses?:array<string>,start?:string,end?:string} $filters
+     * @param  array{outlet_id?:int,statuses?:array<string>,start?:string,end?:string}  $filters
      */
     public function apply(Builder $query, array $filters): void
     {
         if (isset($filters['outlet_id'])) {
             $query->where('outlet_id', $filters['outlet_id']);
+        }
+
+        if (isset($filters['sales_channel_id'])) {
+            $query->where('sales_channel_id', $filters['sales_channel_id']);
         }
 
         if (isset($filters['statuses'])) {
@@ -84,10 +89,28 @@ class OrderListFilters
         $raw = ListQuery::scalarString($request, 'outlet_id', '');
         if (! preg_match('/^[1-9][0-9]*$/', $raw)) {
             $errors['outlet_id'] = 'Must be a positive integer';
+
             return;
         }
 
         $filters['outlet_id'] = (int) $raw;
+    }
+
+    /** @param array<string,string> $errors @param array<string,mixed> $filters */
+    private function validateChannelId(Request $request, array &$errors, array &$filters): void
+    {
+        if ($request->query('sales_channel_id') === null) {
+            return;
+        }
+
+        $raw = ListQuery::scalarString($request, 'sales_channel_id', '');
+        if (! preg_match('/^[1-9][0-9]*$/', $raw)) {
+            $errors['sales_channel_id'] = 'Must be a positive integer';
+
+            return;
+        }
+
+        $filters['sales_channel_id'] = (int) $raw;
     }
 
     /** @param array<string,string> $errors @param array<string,mixed> $filters */
@@ -100,6 +123,7 @@ class OrderListFilters
         $statuses = $this->parseStatuses(ListQuery::scalarString($request, 'status', ''));
         if ($statuses === null) {
             $errors['status'] = 'Status must be one of: New,Confirmed,Delivered,Partially Paid,Paid,Cancelled,Canceled';
+
             return;
         }
 
@@ -142,6 +166,7 @@ class OrderListFilters
     {
         if ($start > $end) {
             $errors['start'] = 'Start date must be before or equal to end date';
+
             return;
         }
 

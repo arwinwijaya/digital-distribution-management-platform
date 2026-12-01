@@ -228,4 +228,19 @@ class B2bSalesChannelTest extends TestCase
         $this->assertSame('B2B-OUTLET', $rows[0]['sales_channel']['code']);
         $this->assertSame(1, $channelQueries, 'channels are loaded with one query, not per row');
     }
+
+    public function test_the_admin_list_filters_by_sales_channel_and_rejects_bad_ids(): void
+    {
+        [$user, , $product] = $this->buyer();
+        $first = $this->place($user, $product, 'ch-flt-1')->assertCreated()->json('data.id');
+        $second = $this->place($user, $product, 'ch-flt-2')->assertCreated()->json('data.id');
+        $other = SalesChannel::create(['code' => 'ALT', 'name' => 'Alt', 'type' => 'other', 'is_active' => true]);
+        Order::whereKey($second)->update(['sales_channel_id' => $other->id]);
+        $admin = User::factory()->admin()->create();
+
+        $ids = collect($this->withHeaders($this->auth($admin))->getJson('/api/orders?sales_channel_id='.$other->id)->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertSame([$second], $ids);
+        $this->assertNotContains($first, $ids);
+        $this->withHeaders($this->auth($admin))->getJson('/api/orders?sales_channel_id=abc')->assertStatus(422);
+    }
 }

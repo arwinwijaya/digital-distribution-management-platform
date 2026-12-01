@@ -17,7 +17,8 @@ class InvoiceTemplateSingletonTest extends TestCase
         $this->seed(InvoiceTemplateSeeder::class);
 
         try {
-            DB::table('invoice_templates')->insert([
+            // Savepoint: PostgreSQL marks the surrounding test transaction aborted after a failed statement.
+            DB::transaction(fn () => DB::table('invoice_templates')->insert([
                 'singleton' => 'y',
                 'company_name' => 'Second template',
                 'address' => 'Second address',
@@ -27,7 +28,7 @@ class InvoiceTemplateSingletonTest extends TestCase
                 'show_outlet_phone' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ]));
         } catch (QueryException $exception) {
             $this->assertDatabaseCount('invoice_templates', 1);
 

@@ -1,4 +1,9 @@
 import { adminGet, adminWrite, type ListMeta } from '@/lib/admin-api';
+import { useDummyStore } from '@/dummy/store';
+import { dummyPosCheckout, dummyPosHistory, dummyPosLookup, dummyPosOptions, dummyPosReceipt, dummyPosRefund } from '@/dummy/pos';
+
+/** Dummy Mode (DM-1): every POS call is answered by the isolated in-memory simulator; nothing reaches the network. */
+const dummy = () => useDummyStore.getState().isDummy;
 
 export type PosProduct = { id: number; name: string; sku: string; barcode: string | null; price: string; stock_quantity: number; category: string | null };
 export type LookupResult = { match: string; product: PosProduct | null; choices: PosProduct[]; total: number; truncated: boolean };
@@ -7,6 +12,8 @@ export type PosOptions = {
   /** Active methods; non-cash ones require `can_verify_noncash` (kasir_verify) to be used. */
   payment_methods?: { code: string; name: string; type: 'cash' | 'transfer' | 'other' }[];
   can_verify_noncash?: boolean;
+  /** `kasir_refund:edit`: may record a full refund of a paid POS transaction (D7/D8). */
+  can_refund?: boolean;
   settings: { company_name: string; company_address: string; company_phone: string; receipt_footer: string; receipt_default_paper: 'a4' | '80' | '58' };
   seller_provisioned: boolean;
   sales_channels: { id: number; code: string; name: string; type: string }[];
@@ -23,12 +30,19 @@ export type Receipt = {
   fulfillment: string;
   payment_method: string;
   verification_reference?: string | null;
-  items: { product_id: number; name: string; quantity: number; unit_price: string; subtotal: string }[];
+  items: { order_item_id?: number; product_id: number; name: string; quantity: number; unit_price: string; subtotal: string }[];
+  /** Present once the transaction was refunded. The system records it; returning the money happens outside it. */
+  refund?: PosRefundInfo | null;
   total: string;
   amount_received: string;
   change: string;
 };
-export type PosHistoryRow = { id: number; order_id: string; total: string; status: string; fulfillment: string | null; created_at: string | null };
+export type PosRefundInfo = {
+  id: number; amount: string; payment_method: string; reason: string; reference: string; refunded_at: string | null; refunded_by: string | null;
+  funds_returned_outside_system: boolean; items: { name: string | null; quantity_sold: number; quantity_restocked: number }[];
+};
+export type PosHistoryRow = { id: number; order_id: string; total: string; status: string; fulfillment: string | null; created_at: string | null; refunded?: boolean };
+export type RefundInput = { reason: string; reference: string; idempotency_key: string; items: { order_item_id: number; quantity_restocked: number }[] };
 export type CheckoutInput = {
   items: { product_id: number; quantity: number }[];
   payment_method: string;
@@ -41,19 +55,23 @@ export type CheckoutInput = {
   idempotency_key: string;
 };
 
-export const loadPosOptions = async (token: string): Promise<PosOptions> => (await adminGet<PosOptions>(token, '/pos/options')).data;
+export const loadPosOptions = async (token: string): Promise<PosOptions> => dummy() ? dummyPosOptions() : (await adminGet<PosOptions>(token, '/pos/options')).data;
 
 /** Barcode / SKU / name lookup. 404 → ApiError(404, 'Produk tidak ditemukan'). */
 export const lookupProduct = async (token: string, code: string): Promise<LookupResult> =>
-  (await adminGet<LookupResult>(token, `/pos/lookup?code=${encodeURIComponent(code)}`)).data;
+  dummy() ? dummyPosLookup(code) : (await adminGet<LookupResult>(token, `/pos/lookup?code=${encodeURIComponent(code)}`)).data;
 
 export const submitCheckout = async (token: string, input: CheckoutInput): Promise<Receipt> =>
-  (await adminWrite<Receipt>(token, 'POST', '/pos/checkout', input)).data;
+  dummy() ? dummyPosCheckout(input) : (await adminWrite<Receipt>(token, 'POST', '/pos/checkout', input)).data;
+
+export const refundTransaction = async (token: string, orderPk: number, input: RefundInput): Promise<Receipt> =>
+  dummy() ? dummyPosRefund(orderPk, input) : (await adminWrite<Receipt>(token, 'POST', `/pos/transactions/${orderPk}/refund`, input)).data;
 
 export const loadReceipt = async (token: string, orderPk: number): Promise<Receipt> =>
-  (await adminGet<Receipt>(token, `/pos/transactions/${orderPk}/receipt`)).data;
+  dummy() ? dummyPosReceipt(orderPk) : (await adminGet<Receipt>(token, `/pos/transactions/${orderPk}/receipt`)).data;
 
 export async function loadPosHistory(token: string): Promise<{ rows: PosHistoryRow[]; meta?: ListMeta }> {
+  if (dummy()) return dummyPosHistory();
   const result = await adminGet<PosHistoryRow[]>(token, '/pos/transactions?limit=10');
   return { rows: result.data, meta: result.meta };
 }

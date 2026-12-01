@@ -136,6 +136,35 @@ final class PaymentConcurrencyHarness
         return ['order' => $order, 'invoice' => $invoice, 'users' => $users];
     }
 
+    /**
+     * A paid POS sale (3 x 30,000) with its item and completed cash payment, plus an admin holding kasir_refund.
+     *
+     * @return array{order: Order, item: \App\Models\OrderItem, product: \App\Models\Product, users: array<string, User>}
+     */
+    public function createPosSaleFixture(): array
+    {
+        $users = [];
+        foreach (['refund_a' => 'admin', 'refund_b' => 'admin'] as $key => $role) {
+            $user = User::factory()->make(['email' => 'pr-'.$key.'@example.test', 'password' => Hash::make('password123'), 'role' => $role]);
+            $this->save($user);
+            $users[$key] = $user;
+        }
+        $seller = Outlet::factory()->make(['is_active' => true]);
+        $this->save($seller);
+        DB::connection(self::CONNECTION)->table('outlets')->where('id', $seller->id)->update(['is_pos_seller' => true]);
+        DB::connection(self::CONNECTION)->table('pos_seller_outlets')->insert(['outlet_id' => $seller->id, 'created_at' => now(), 'updated_at' => now()]);
+        $product = \App\Models\Product::factory()->make(['stock_quantity' => 7, 'price' => 30000]);
+        $this->save($product);
+        $order = new Order(['order_id' => 'ORD-RACE-POS', 'outlet_id' => $seller->id, 'status' => 'Paid', 'total_amount' => 90000, 'paid_amount' => 90000, 'idempotency_key' => 'race-pos-order']);
+        $this->save($order);
+        DB::connection(self::CONNECTION)->table('orders')->where('id', $order->id)->update(['source' => 'pos']);
+        $item = new \App\Models\OrderItem(['order_id' => $order->id, 'product_id' => $product->id, 'product_name_snapshot' => 'Race item', 'quantity' => 3, 'unit_price' => 30000, 'subtotal' => 90000]);
+        $this->save($item);
+        $this->save(new \App\Models\Payment(['order_id' => $order->id, 'outlet_id' => $seller->id, 'amount' => 90000, 'payment_method' => 'cash', 'status' => 'completed', 'idempotency_key' => 'race-pos-pay']));
+
+        return ['order' => $order, 'item' => $item, 'product' => $product, 'users' => $users];
+    }
+
     /** Insert a payment row in the given lifecycle state, then keep order/invoice consistent with it. */
     public function insertPayment(Order $order, string $key, string $amount, string $status, ?User $recordedBy): \App\Models\Payment
     {

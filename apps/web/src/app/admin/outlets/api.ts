@@ -3,6 +3,7 @@ import { withDummyRead } from '@/dummy/guards';
 import { useDummyStore } from '@/dummy/store';
 import { JABODETABEK_TERRITORIES } from '@/dummy/seed';
 import { updateDummyOutlet, createDummyOutlet } from '@/dummy/mutations';
+import { simChannels } from '@/dummy/transport';
 import { compareRows, paginate } from '@/lib/admin-table';
 
 // ── Dummy-mode entity shapes (subset of the T5/T6 relational graph) ─────────
@@ -346,7 +347,7 @@ export type ActiveSalesChannel = { id: number; code: string; name: string };
 
 /** Active channels for the default-channel selector. Dummy Mode has none (no network, no live data). */
 export async function loadActiveSalesChannels(token: string): Promise<ActiveSalesChannel[]> {
-  if (useDummyStore.getState().isDummy) return [];
+  if (useDummyStore.getState().isDummy) return simChannels().filter((channel) => channel.is_active).map(({ id, code, name }) => ({ id, code, name }));
   const response = await fetch(apiUrl('/admin/sales-channels?active_only=1'), { headers: authHeaders(token) });
   const data = await response.json();
   if (!response.ok) throw new Error(parseError(data, 'Sales channel tidak dapat dimuat.'));

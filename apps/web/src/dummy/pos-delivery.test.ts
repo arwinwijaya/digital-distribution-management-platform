@@ -1,7 +1,7 @@
 import { installDummy } from './install';
 import { useDummyStore } from './store';
 import {
-  DUMMY_DELIVERY_FEE, DUMMY_DRIVERS, dummyAdvancePosDelivery, dummyAssignPosDriver, dummyBarcode, dummyPosCheckout, dummyPosDeliveryBoard, dummyPosHistory,
+  DUMMY_DELIVERY_FEE, dummyDrivers, dummyAdvancePosDelivery, dummyAssignPosDriver, dummyBarcode, dummyPosCheckout, dummyPosDeliveryBoard, dummyPosHistory,
   dummyPosLookup, dummyPosOptions, dummyPosReceipt, dummyPosRefund, dummyReassignPosDriver, dummyRecordPosReturn,
 } from './pos';
 
@@ -51,15 +51,15 @@ describe('Dummy Mode POS delivery simulation (POS-2)', () => {
     const afterSale = stockOf(1);
     expect(afterSale).toBe(before - 3);
 
-    dummyAssignPosDriver(sale.order_pk, DUMMY_DRIVERS[0].id);
-    expect(() => dummyAssignPosDriver(sale.order_pk, DUMMY_DRIVERS[1].id)).toThrow(/already/);
-    expect(() => dummyReassignPosDriver(sale.order_pk, DUMMY_DRIVERS[1].id, 'abc')).toThrow(/minimal/);
-    expect(() => dummyReassignPosDriver(sale.order_pk, DUMMY_DRIVERS[0].id, 'Driver sakit')).toThrow(/already/);
-    dummyReassignPosDriver(sale.order_pk, DUMMY_DRIVERS[1].id, 'Driver sakit');
-    expect(dummyPosReceipt(sale.order_pk).delivery?.driver?.name).toBe(DUMMY_DRIVERS[1].name);
+    dummyAssignPosDriver(sale.order_pk, dummyDrivers()[0].id);
+    expect(() => dummyAssignPosDriver(sale.order_pk, dummyDrivers()[1].id)).toThrow(/already/);
+    expect(() => dummyReassignPosDriver(sale.order_pk, dummyDrivers()[1].id, 'abc')).toThrow(/minimal/);
+    expect(() => dummyReassignPosDriver(sale.order_pk, dummyDrivers()[0].id, 'Driver sakit')).toThrow(/already/);
+    dummyReassignPosDriver(sale.order_pk, dummyDrivers()[1].id, 'Driver sakit');
+    expect(dummyPosReceipt(sale.order_pk).delivery?.driver?.name).toBe(dummyDrivers()[1].name);
 
     dummyAdvancePosDelivery(sale.order_pk, 'in_progress');
-    expect(() => dummyReassignPosDriver(sale.order_pk, DUMMY_DRIVERS[2].id, 'Terlambat')).toThrow(/not started/);
+    expect(() => dummyReassignPosDriver(sale.order_pk, dummyDrivers()[2].id, 'Terlambat')).toThrow(/not started/);
     dummyAdvancePosDelivery(sale.order_pk, 'delivered');
     expect(() => dummyAdvancePosDelivery(sale.order_pk, 'delivered')).toThrow(/Cannot transition/);
 
@@ -70,7 +70,7 @@ describe('Dummy Mode POS delivery simulation (POS-2)', () => {
 
   it('refuses pickup orders and unknown drivers', () => {
     const pickup = sell('pk', { fulfillment: 'pickup', delivery: undefined });
-    expect(() => dummyAssignPosDriver(pickup.order_pk, DUMMY_DRIVERS[0].id)).toThrow(/not a POS delivery/);
+    expect(() => dummyAssignPosDriver(pickup.order_pk, dummyDrivers()[0].id)).toThrow(/not a POS delivery/);
     const sale = sell('uk');
     expect(() => dummyAssignPosDriver(sale.order_pk, 99999)).toThrow(/driver/);
   });
@@ -79,7 +79,7 @@ describe('Dummy Mode POS delivery simulation (POS-2)', () => {
     const before = stockOf(1);
     const sale = sell('f1');
     const item = sale.items[0].order_item_id as number;
-    dummyAssignPosDriver(sale.order_pk, DUMMY_DRIVERS[0].id);
+    dummyAssignPosDriver(sale.order_pk, dummyDrivers()[0].id);
     dummyAdvancePosDelivery(sale.order_pk, 'in_progress');
     expect(() => dummyPosRefund(sale.order_pk, refundBody(item, 0))).toThrow(/out for delivery/);
     expect(() => dummyAdvancePosDelivery(sale.order_pk, 'failed', 'abc')).toThrow(/reason/);
@@ -105,7 +105,7 @@ describe('Dummy Mode POS delivery simulation (POS-2)', () => {
     const before = stockOf(1);
     const failed = sell('g1');
     const item = failed.items[0].order_item_id as number;
-    dummyAssignPosDriver(failed.order_pk, DUMMY_DRIVERS[0].id);
+    dummyAssignPosDriver(failed.order_pk, dummyDrivers()[0].id);
     dummyAdvancePosDelivery(failed.order_pk, 'failed', 'Alamat tidak ada');
     expect(() => dummyPosRefund(failed.order_pk, refundBody(item, 1))).toThrow(/dikonfirmasi/);
     dummyPosRefund(failed.order_pk, refundBody(item, 0));
@@ -113,19 +113,19 @@ describe('Dummy Mode POS delivery simulation (POS-2)', () => {
 
     const second = sell('g2');
     dummyPosRefund(second.order_pk, refundBody(second.items[0].order_item_id as number, 3, 'rf2'));
-    expect(() => dummyAssignPosDriver(second.order_pk, DUMMY_DRIVERS[0].id)).toThrow(/refunded/);
+    expect(() => dummyAssignPosDriver(second.order_pk, dummyDrivers()[0].id)).toThrow(/refunded/);
   });
 
   it('lists the board for the dispatcher panel with no network access', () => {
     const waiting = sell('b1');
     const assigned = sell('b2');
-    dummyAssignPosDriver(assigned.order_pk, DUMMY_DRIVERS[2].id);
+    dummyAssignPosDriver(assigned.order_pk, dummyDrivers()[2].id);
 
     const board = dummyPosDeliveryBoard();
 
     expect(board.rows.map((row) => row.order_pk).sort()).toEqual([waiting.order_pk, assigned.order_pk].sort());
-    expect(board.rows.find((row) => row.order_pk === assigned.order_pk)?.driver?.name).toBe(DUMMY_DRIVERS[2].name);
-    expect(board.drivers).toEqual(DUMMY_DRIVERS);
+    expect(board.rows.find((row) => row.order_pk === assigned.order_pk)?.driver?.name).toBe(dummyDrivers()[2].name);
+    expect(board.drivers).toEqual(dummyDrivers());
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

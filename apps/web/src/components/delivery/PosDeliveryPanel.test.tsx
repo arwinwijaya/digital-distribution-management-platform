@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { installDummy } from '@/dummy/install';
 import { useDummyStore } from '@/dummy/store';
-import { DUMMY_DRIVERS, dummyPosCheckout, dummyPosReceipt } from '@/dummy/pos';
+import { dummyDrivers, dummyPosCheckout, dummyPosReceipt } from '@/dummy/pos';
 import PosDeliveryPanel from './PosDeliveryPanel';
 
 const ok = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
@@ -30,16 +30,16 @@ describe('POS delivery dispatcher panel (Dummy Mode, no network)', () => {
     render(<PosDeliveryPanel token="t" />);
 
     expect(await screen.findByTestId(`pos-delivery-state-${order.order_pk}`)).toHaveTextContent('Menunggu driver');
-    fireEvent.change(screen.getByTestId(`pos-assign-driver-${order.order_pk}`), { target: { value: String(DUMMY_DRIVERS[0].id) } });
+    fireEvent.change(screen.getByTestId(`pos-assign-driver-${order.order_pk}`), { target: { value: String(dummyDrivers()[0].id) } });
     fireEvent.click(screen.getByTestId(`pos-assign-${order.order_pk}`));
     await waitFor(() => expect(screen.getByTestId(`pos-delivery-state-${order.order_pk}`)).toHaveTextContent('Driver ditugaskan'));
 
     const reassign = screen.getByTestId(`pos-reassign-${order.order_pk}`);
     expect(reassign).toBeDisabled();
-    fireEvent.change(screen.getByTestId(`pos-reassign-driver-${order.order_pk}`), { target: { value: String(DUMMY_DRIVERS[1].id) } });
+    fireEvent.change(screen.getByTestId(`pos-reassign-driver-${order.order_pk}`), { target: { value: String(dummyDrivers()[1].id) } });
     fireEvent.change(screen.getByTestId(`pos-reassign-reason-${order.order_pk}`), { target: { value: 'Driver sakit' } });
     fireEvent.click(reassign);
-    await waitFor(() => expect(screen.getByText(`Driver: ${DUMMY_DRIVERS[1].name}`)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(`Driver: ${dummyDrivers()[1].name}`)).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId(`pos-start-${order.order_pk}`));
     await waitFor(() => expect(screen.getByTestId(`pos-delivery-state-${order.order_pk}`)).toHaveTextContent('Dalam pengiriman'));

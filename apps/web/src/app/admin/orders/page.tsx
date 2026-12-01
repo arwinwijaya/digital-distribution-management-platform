@@ -9,6 +9,8 @@ import { formatDateTime, toggleSort, type ColumnSort } from '@/lib/admin-table';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { assertRealWriteAllowed } from '@/dummy/guards';
 import { useRbacStore } from '@/store/useRbacStore';
+import { useDummyStore } from '@/dummy/store';
+import { dummyAdminOrder, dummyAdminOrders, dummyApproveOrder, dummyOverrideOrderChannel } from '@/dummy/orders';
 import { loadActiveSalesChannels, type ActiveSalesChannel } from '@/app/admin/outlets/api';
 
 /** Local row type: the shared `Order` shape plus the list-only timestamps. */
@@ -60,8 +62,10 @@ export default function AdminOrdersPage() {
         include_channel: '1',
       });
       if (channelFilterRef.current) query.set('sales_channel_id', channelFilterRef.current);
-      const response = await fetch(apiUrl(`/admin/orders?${query.toString()}`), { headers: authHeaders(authToken) });
-      const data = await response.json();
+      // Dummy Mode (DM-3): the approval queue is simulated over the shared dummy orders; nothing is requested.
+      const dummyMode = useDummyStore.getState().isDummy;
+      const response = dummyMode ? { ok: true } : await fetch(apiUrl(`/admin/orders?${query.toString()}`), { headers: authHeaders(authToken) });
+      const data = dummyMode ? dummyAdminOrders({ limit: PAGE_LIMIT, cursor: nextCursor, sort: nextSort.column, order: nextSort.order, channelId: channelFilterRef.current ? Number(channelFilterRef.current) : null }) : await (response as Response).json();
       if (!response.ok) throw new Error(data.message || 'Pesanan tidak dapat dimuat.');
       const meta = data.meta as { has_more?: boolean; cursor?: number; total?: number } | undefined;
       setOrders(data.data);
@@ -76,8 +80,9 @@ export default function AdminOrdersPage() {
   }, []);
 
   useEffect(() => { const stored = getStoredToken(); setToken(stored); setReady(true); if (stored) { loadOrders(stored, { resetCursor: true }); loadActiveSalesChannels(stored).then(setChannels).catch(() => setChannels([])); } }, [loadOrders]);
-  async function showOrder(id: number) { if (!token) return; const response = await fetch(apiUrl(`/admin/orders/${id}`), { headers: authHeaders(token) }); const data = await response.json(); if (response.ok) { const row = orders.find((order) => order.id === id); setSelected({ ...data.data, sales_channel: data.data.sales_channel ?? row?.sales_channel ?? null }); } else setError(data.message || 'Detail pesanan tidak dapat dimuat.'); }
-  async function approve(id: number) { if (!token) return; try { assertRealWriteAllowed(); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Dummy Mode aktif.'); return; } const response = await fetch(apiUrl(`/orders/${id}/approve`), { method: 'PUT', headers: authHeaders(token) }); const data = await response.json(); if (!response.ok) { setError(data.message || 'Pesanan tidak dapat disetujui.'); return; } setSelected(data.data); await loadOrders(token); }
+  async function showOrder(id: number) { if (!token) return; const dummyMode = useDummyStore.getState().isDummy; const response = dummyMode ? { ok: true } : await fetch(apiUrl(`/admin/orders/${id}`), { headers: authHeaders(token) }); const data = dummyMode ? { data: dummyAdminOrder(id) } : await (response as Response).json(); if (response.ok) { const row = orders.find((order) => order.id === id); setSelected({ ...data.data, sales_channel: data.data.sales_channel ?? row?.sales_channel ?? null }); } else setError(data.message || 'Detail pesanan tidak dapat dimuat.'); }
+  async function approve(id: number) { if (!token) return; try { assertRealWriteAllowed(); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Dummy Mode aktif.'); return; } const dummyMode = useDummyStore.getState().isDummy; let response: { ok: boolean } = { ok: true }; let data: { data?: unknown; message?: string };
+    if (dummyMode) { try { data = { data: dummyApproveOrder(id) }; } catch (reason) { response = { ok: false }; data = { message: reason instanceof Error ? reason.message : 'Pesanan tidak dapat disetujui.' }; } } else { const live = await fetch(apiUrl(`/orders/${id}/approve`), { method: 'PUT', headers: authHeaders(token) }); response = live; data = await live.json(); } if (!response.ok) { setError(data.message || 'Pesanan tidak dapat disetujui.'); return; } setSelected(data.data as Order); await loadOrders(token); }
 
   if (!ready) return <p className="text-sm text-gray-500">Memuat...</p>;
   if (!token) return <div className="mx-auto max-w-6xl"><PageHeader title="Kelola pesanan" description="Tinjau dan setujui pesanan dari outlet." /><div className="mb-5 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-700">Masuk sebagai administrator untuk mengelola pesanan.</div><LoginForm expectedRole="admin" onLogin={(nextToken) => { setToken(nextToken); loadOrders(nextToken); }} /></div>;
@@ -92,10 +97,14 @@ export default function AdminOrdersPage() {
   ];
   return <div className="mx-auto max-w-6xl"><PageHeader title="Kelola pesanan" description="Tinjau, setujui, dan pantau pesanan outlet." />{error && <p role="alert" className="mb-5 rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700" data-testid="admin-orders-error">{error}</p>}<div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]"><Card className="overflow-hidden"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-3"><TableSummary total={total ?? orders.length} noun="pesanan" /><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-xs text-gray-600">Channel<select aria-label="Filter channel" data-testid="admin-orders-channel-filter" className="rounded border border-gray-200 px-2 py-1 text-xs" value={channelFilter} onChange={(e) => { setChannelFilter(e.target.value); channelFilterRef.current = e.target.value; if (token) void loadOrders(token, { resetCursor: true }); }}><option value="">Semua channel</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label><TableDensityToggle value={density} onChange={setDensity} /></div></div>{loading && orders.length === 0 ? <p className="p-8 text-sm text-gray-500">Memuat pesanan...</p> : <div data-testid="admin-orders-table"><Table columns={columns} rows={orders} rowKey={(order) => order.id} density={density} sortableColumns={['created_at', 'updated_at', 'order_id', 'status', 'total_amount']} sort={sort} onSort={(column) => { const next = toggleSort(sortRef.current, column); setSort(next); if (token) void loadOrders(token, { resetCursor: true, sort: next }); }} empty={<EmptyState icon={<span>🛒</span>} title="Belum ada pesanan" description="Pesanan baru dari outlet akan muncul di sini." />}/></div>}<TablePagination cursor={cursor} limit={PAGE_LIMIT} total={total} hasMore={hasMore} onPageChange={(nextCursor) => { setCursor(nextCursor); if (token) void loadOrders(token, { cursor: nextCursor }); }} /></Card><Card className="p-5" data-testid="admin-order-detail">{selected ? <><div className="flex items-center justify-between"><h2 className="text-base font-semibold text-gray-900">{selected.order_id}</h2><StatusBadge status={selected.status} /></div><p className="mt-3 text-lg font-bold text-gray-900">Rp {Number(selected.total_amount).toLocaleString('id-ID')}</p><p className="mt-2 flex items-center gap-2 text-sm text-gray-600" data-testid="admin-order-detail-channel">Channel: <span className="font-medium text-gray-800">{(selected as AdminOrder).sales_channel?.name ?? 'Belum ditetapkan'}</span>{canOverride && <Button size="sm" variant="secondary" onClick={() => setOverrideOpen(true)} data-testid="admin-order-channel-override">Ubah channel</Button>}</p><h3 className="mt-6 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-900">Riwayat status</h3><ol className="mt-3 space-y-3 border-l-2 border-primary-100 pl-4 text-sm text-gray-600">{(selected.status_history || []).map((history) => <li key={`${history.status}-${history.created_at}`}><span className="font-medium text-gray-800">{history.status}</span><br /><span className="text-xs">{new Date(history.created_at).toLocaleString('id-ID')}</span></li>)}</ol></> : <EmptyState icon={<span>👆</span>} title="Pilih pesanan" description="Pilih nomor pesanan di tabel untuk melihat detail." />}</Card></div><ChannelOverrideDialog open={overrideOpen && !!selected} order={selected as AdminOrder | null} channels={channels} onClose={() => setOverrideOpen(false)} onSubmit={async (channelId, reason) => {
     if (!token || !selected) return;
-    assertRealWriteAllowed();
-    const response = await fetch(apiUrl(`/admin/orders/${selected.id}/sales-channel`), { method: 'PATCH', headers: { ...authHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ sales_channel_id: channelId, reason }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || 'Channel tidak dapat diubah.');
+    if (useDummyStore.getState().isDummy) {
+      dummyOverrideOrderChannel(selected.id, channelId, reason);
+    } else {
+      assertRealWriteAllowed();
+      const response = await fetch(apiUrl(`/admin/orders/${selected.id}/sales-channel`), { method: 'PATCH', headers: { ...authHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ sales_channel_id: channelId, reason }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Channel tidak dapat diubah.');
+    }
     const next = channels.find((channel) => channel.id === channelId) ?? null;
     setSelected({ ...selected, sales_channel: next } as AdminOrder);
     setOverrideOpen(false);

@@ -1,6 +1,6 @@
 import { installDummy } from './install';
 import { useDummyStore } from './store';
-import { dummyAssignPosDriver, dummyAdvancePosDelivery, dummyBarcode, dummyPosCheckout, dummyPosLookup, dummyPosRefund, DUMMY_DRIVERS, resetDummyPos } from './pos';
+import { dummyAssignPosDriver, dummyAdvancePosDelivery, dummyBarcode, dummyPosCheckout, dummyPosLookup, dummyPosRefund, dummyDrivers, resetDummyPos } from './pos';
 
 type G = Record<string, unknown> & { orders: { id: number; status: string }[]; sim_audit?: { action: string }[] };
 const graph = () => useDummyStore.getState().dummyEntities as unknown as G;
@@ -34,7 +34,7 @@ describe('cross-module simulation sync (DM-2)', () => {
     const sale = sell('dlv', { fulfillment: 'delivery', delivery: { recipient_name: 'Ibu Sari', phone: '081234567', address: 'Jl. Melati 5' } });
     const status = () => graph().orders.find((order) => order.id === sale.order_pk)?.status;
     expect(status()).toBe('confirmed');
-    dummyAssignPosDriver(sale.order_pk, DUMMY_DRIVERS[0].id);
+    dummyAssignPosDriver(sale.order_pk, dummyDrivers()[0].id);
     dummyAdvancePosDelivery(sale.order_pk, 'in_progress');
     expect(status()).toBe('shipped');
     dummyAdvancePosDelivery(sale.order_pk, 'delivered');

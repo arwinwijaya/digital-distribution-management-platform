@@ -22,16 +22,23 @@ function money(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }
 
+/**
+ * Public catalog derived from the SHARED simulated products (the same state Produk administration, POS, inventory and
+ * orders use): real stock balance, deactivated products hidden (like the live purchasable scope), and, like the live public
+ * API, no barcode field.
+ */
 function buildDummyCatalog(dummy: FullDummy): Product[] {
-  return dummy.products.map((p, idx) => ({
-    id: idx + 1,
-    name: p.name,
-    description: `${p.category} · ${p.sku}`,
-    price: money(p.price),
-    stock_quantity: 40 + ((idx * 13) % 260),
-    category: p.category,
-    is_active: true,
-  }));
+  return dummy.products
+    .map((p, idx) => ({
+      id: idx + 1,
+      name: p.name,
+      description: p.description ?? `${p.category} · ${p.sku}`,
+      price: money(p.price),
+      stock_quantity: p.stock_quantity ?? 100,
+      category: p.category,
+      is_active: p.is_active !== false,
+    }))
+    .filter((p) => p.is_active);
 }
 
 /**

@@ -33,9 +33,14 @@ type Graph = { products?: DummyProduct[]; pos_sim?: PosSim; [key: string]: unkno
 /** Fictional fixed delivery fee configured for the simulation (mirrors the real server-side setting). */
 export const DUMMY_DELIVERY_FEE = '15000.00';
 const SETTING_KEYS = ['company_name', 'company_address', 'company_phone', 'receipt_footer', 'receipt_default_paper'] as const;
-export const DUMMY_DRIVERS: DriverChoice[] = [
-  { id: -101, name: 'Driver Simulasi A' }, { id: -102, name: 'Driver Simulasi B' }, { id: -103, name: 'Driver Simulasi C' },
-];
+/**
+ * The simulated driver registry is the SAME roster the Roster Driver page edits (`driverProfiles` in the dummy graph), so
+ * POS and B2B deliveries and the roster can never disagree. Only available drivers can be assigned.
+ */
+export function dummyDrivers(): DriverChoice[] {
+  const profiles = (getSimGraph().driverProfiles as { id: string; is_available?: boolean; user?: { name: string } }[] | undefined) ?? [];
+  return profiles.filter((profile) => profile.is_available !== false).map((profile, index) => ({ id: Number(String(profile.id).replace(/^dummy-driver-/, '')) || index + 1, name: profile.user?.name ?? `Driver ${index + 1}` }));
+}
 
 function graph(): Graph {
   return getSimGraph() as Graph;
@@ -295,7 +300,7 @@ function mutateDelivery(orderPk: number, change: (delivery: PosDeliveryInfo, rec
 }
 
 const driverById = (id: number): DriverChoice => {
-  const driver = DUMMY_DRIVERS.find((entry) => entry.id === id);
+  const driver = dummyDrivers().find((entry) => entry.id === id);
   if (!driver) throw new ApiError(422, 'An active driver is required.');
   return driver;
 };
@@ -362,5 +367,5 @@ export function dummyPosDeliveryBoard(): PosDeliveryBoard {
         items: receipt.items.map((item) => ({ order_item_id: item.order_item_id as number, name: item.name, quantity: item.quantity })), return: info.return,
       };
     });
-  return { rows, drivers: DUMMY_DRIVERS };
+  return { rows, drivers: dummyDrivers() };
 }

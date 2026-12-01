@@ -28,6 +28,8 @@ export default function PosPage() {
   const [channelId, setChannelId] = useState('');
   const [fulfillment, setFulfillment] = useState<'handover' | 'pickup'>('handover');
   const [received, setReceived] = useState('');
+  const [method, setMethod] = useState('cash');
+  const [reference, setReference] = useState('');
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [paper, setPaper] = useState<'a4' | '80' | '58'>('80');
   const [error, setError] = useState('');
@@ -54,10 +56,14 @@ export default function PosPage() {
   }, [notice, access.token, refreshHistory]);
 
   const totalCents = cartTotalCents(cart);
-  const receivedCents = Math.round(Number(received || 0) * 100);
+  const methods = (options?.payment_methods ?? [{ code: 'cash', name: 'Tunai', type: 'cash' as const }])
+    .filter((entry) => entry.type === 'cash' || options?.can_verify_noncash);
+  const nonCash = (methods.find((entry) => entry.code === method)?.type ?? 'cash') !== 'cash';
+  // Non-cash is verified for exactly the server total (D6): no change, no partial amount.
+  const receivedCents = nonCash ? totalCents : Math.round(Number(received || 0) * 100);
   const changeCents = Math.max(0, receivedCents - totalCents);
   const writesBlocked = !options?.writes_enabled || !options?.seller_provisioned;
-  const canPay = canCheckout && !writesBlocked && cart.length > 0 && receivedCents >= totalCents && !busy;
+  const canPay = canCheckout && !writesBlocked && cart.length > 0 && receivedCents >= totalCents && !busy && (!nonCash || reference.trim().length > 0);
 
   async function scan(event: FormEvent) {
     event.preventDefault();
@@ -83,7 +89,8 @@ export default function PosPage() {
     try {
       const result = await submitCheckout(access.token, {
         items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
-        payment_method: 'cash',
+        payment_method: method,
+        verification_reference: nonCash ? reference.trim() : undefined,
         amount_received: cents(receivedCents),
         fulfillment,
         buyer_outlet_id: buyerId ? Number(buyerId) : null,
@@ -91,7 +98,7 @@ export default function PosPage() {
         idempotency_key: attemptKey.current,
       });
       setReceipt(result);
-      setCart([]); setReceived(''); setBuyerId('');
+      setCart([]); setReceived(''); setReference(''); setBuyerId('');
       attemptKey.current = newIdempotencyKey();
       await refreshHistory(access.token);
     } catch (e) {
@@ -171,9 +178,16 @@ export default function PosPage() {
                 <option value="handover">Serah terima langsung di kasir</option>
                 <option value="pickup">Diambil pelanggan</option>
               </Select>
-              <p className="text-xs text-gray-500">Pembayaran: tunai. Non-tunai dan pengiriman belum didukung di POS.</p>
+              <Select label="Metode pembayaran" value={method} onChange={(e) => { setMethod(e.target.value); setReference(''); }} disabled={!canCheckout} data-testid="pos-method">
+                {methods.map((entry) => <option key={entry.code} value={entry.code}>{entry.name}</option>)}
+              </Select>
+              {nonCash && <>
+                <Input label="Referensi verifikasi (wajib)" maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="No. referensi bank / QRIS" data-testid="pos-reference" />
+                <p className="text-xs text-gray-500" data-testid="pos-verify-note">Dengan memproses, Anda menyatakan dana sudah diterima dan diverifikasi sebesar total. Tidak ada transaksi yang dibuat sebelum itu.</p>
+              </>}
+              <p className="text-xs text-gray-500">Pengiriman belum didukung di POS (hanya serah terima langsung atau diambil).</p>
               <div className="flex justify-between text-base font-semibold"><span>Total</span><span>{rupiah(totalCents / 100)}</span></div>
-              <Input label="Uang diterima (Rp)" inputMode="decimal" value={received} onChange={(e) => setReceived(e.target.value.replace(/[^0-9.]/g, ''))} disabled={!canCheckout} />
+              <Input label="Uang diterima (Rp)" inputMode="decimal" value={nonCash ? cents(totalCents) : received} onChange={(e) => setReceived(e.target.value.replace(/[^0-9.]/g, ''))} disabled={!canCheckout || nonCash} />
               <div className="flex justify-between text-sm"><span>Kembalian</span><span data-testid="pos-change">{rupiah(changeCents / 100)}</span></div>
               <Button className="w-full" disabled={!canPay} onClick={() => void pay()}>{busy ? 'Memproses...' : 'Bayar & cetak struk'}</Button>
             </Card>
@@ -236,8 +250,9 @@ function ReceiptView({ receipt, settings, paper, onPaper, onClose }: { receipt: 
         ))}
         <hr className="my-2 border-dashed" />
         <div className="flex justify-between font-bold"><span>TOTAL</span><span>{rupiah(receipt.total)}</span></div>
-        <div className="flex justify-between"><span>Tunai</span><span>{rupiah(receipt.amount_received)}</span></div>
-        <div className="flex justify-between"><span>Kembali</span><span>{rupiah(receipt.change)}</span></div>
+        <div className="flex justify-between"><span>{receipt.payment_method === 'cash' ? 'Tunai' : receipt.payment_method.replace('_', ' ')}</span><span>{rupiah(receipt.amount_received)}</span></div>
+        {receipt.verification_reference && <div className="flex justify-between"><span>Ref</span><span>{receipt.verification_reference}</span></div>}
+        {receipt.payment_method === 'cash' && <div className="flex justify-between"><span>Kembali</span><span>{rupiah(receipt.change)}</span></div>}
         <p className="mt-2 text-center">Status: {receipt.invoice_status === 'paid' ? 'LUNAS' : receipt.invoice_status}</p>
         <p className="text-center">{settings?.receipt_footer ?? 'Terima kasih'}</p>
       </div>

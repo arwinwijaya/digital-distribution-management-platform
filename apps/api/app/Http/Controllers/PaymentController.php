@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ReasonedPaymentActionRequest;
 use App\Http\Requests\StorePaymentRequest;
+use App\Http\Requests\VerifyPaymentRequest;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Services\FinanceAuthorizationService;
@@ -29,6 +31,30 @@ class PaymentController extends Controller
             'status' => 'success',
             'data' => $this->formatPayment($payment),
         ], $result['created'] ? 201 : 200);
+    }
+
+    /** Verify a pending payment (permission `payments_verify`; recorder is blocked: maker-checker). */
+    public function verify(VerifyPaymentRequest $request, int $id): JsonResponse
+    {
+        $result = $this->paymentService->verify($id, $request->user(), $request->validated('verification_reference'));
+
+        return response()->json(['status' => 'success', 'data' => $this->formatPayment($result['payment']->refresh())], 200);
+    }
+
+    /** Reject a pending payment with a mandatory reason. The record is kept; balances are untouched. */
+    public function reject(ReasonedPaymentActionRequest $request, int $id): JsonResponse
+    {
+        $result = $this->paymentService->reject($id, $request->user(), $request->validated('reason'));
+
+        return response()->json(['status' => 'success', 'data' => $this->formatPayment($result['payment']->refresh())], 200);
+    }
+
+    /** Reverse an effective payment (permission `payments_reverse`). A correction, not a refund. */
+    public function reverse(ReasonedPaymentActionRequest $request, int $id): JsonResponse
+    {
+        $result = $this->paymentService->reverse($id, $request->user(), $request->validated('reason'), $request->validated('idempotency_key'));
+
+        return response()->json(['status' => 'success', 'data' => $this->formatPayment($result['payment']->refresh())], $result['replayed'] ? 200 : 201);
     }
 
     public function index(Request $request): JsonResponse
@@ -83,7 +109,7 @@ class PaymentController extends Controller
 
     private function formatPayment(Payment $payment): array
     {
-        $payment->loadMissing('order.items.product');
+        $payment->loadMissing('order.items.product', 'reversal');
         $order = $payment->order;
         $paidCents = $this->moneyToCents($order->paid_amount);
         $totalCents = $this->moneyToCents($order->total_amount);
@@ -97,6 +123,22 @@ class PaymentController extends Controller
             'status' => $payment->status,
             'receipt_reference' => $payment->receipt_reference,
             'idempotency_key' => $payment->idempotency_key,
+            // Lifecycle (B2B). `completed` = financially effective; null source = applied before the lifecycle existed.
+            'recorded_by' => $payment->recorded_by,
+            'verification_source' => $payment->verification_source,
+            'verified_by' => $payment->verified_by,
+            'verified_at' => $payment->verified_at,
+            'verification_reference' => $payment->verification_reference,
+            'rejected_by' => $payment->rejected_by,
+            'rejected_at' => $payment->rejected_at,
+            'rejection_reason' => $payment->rejection_reason,
+            'reversal' => $payment->reversal ? [
+                'reason' => $payment->reversal->reason,
+                'reversed_by' => $payment->reversal->reversed_by,
+                'reversed_at' => $payment->reversal->created_at,
+                'invoice_balance_before' => $payment->reversal->invoice_balance_before,
+                'invoice_balance_after' => $payment->reversal->invoice_balance_after,
+            ] : null,
             'order' => [
                 'id' => $order->id,
                 'order_id' => $order->order_id,

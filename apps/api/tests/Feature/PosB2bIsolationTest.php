@@ -131,7 +131,8 @@ class PosB2bIsolationTest extends TestCase
 
     private function pay(Order|string $order, string $key = 'pay-1', int $amount = 10)
     {
-        return $this->actingAsUser($this->admin)->postJson('/api/payments', [
+        // Finance cash is the immediately-applied path (approved P1); POS rejection happens before any of it.
+        return $this->actingAsUser(User::factory()->finance()->create())->postJson('/api/payments', [
             'order_id' => $order instanceof Order ? $order->id : $order, 'amount' => $amount,
             'payment_method' => 'cash', 'idempotency_key' => $key,
         ]);

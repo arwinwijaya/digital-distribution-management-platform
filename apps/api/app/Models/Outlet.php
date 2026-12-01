@@ -70,6 +70,7 @@ class Outlet extends Model
         'payment_term_days',
         'category',
         'score',
+        'default_sales_channel_id',
     ];
 
     protected static function booted(): void

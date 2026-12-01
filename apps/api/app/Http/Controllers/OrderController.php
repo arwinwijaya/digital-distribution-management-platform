@@ -93,12 +93,36 @@ class OrderController extends Controller
         }
 
         $list = $this->buildOrderList($request, $filters['filters']);
+        if ($request->boolean('include_channel')) {
+            $list['orders'] = $this->withSalesChannels($list['orders']);
+        }
 
         return response()->json([
             'status' => 'success',
             'data' => $list['orders'],
             'meta' => $list['meta'],
         ]);
+    }
+
+    /**
+     * Additive and opt-in so the default list contract is untouched. One query for the channel ids, one for the
+     * channels (no per-row lookups).
+     *
+     * @param  iterable<int, array<string, mixed>>  $orders
+     * @return list<array<string, mixed>>
+     */
+    private function withSalesChannels(iterable $orders): array
+    {
+        $rows = collect($orders)->map(fn ($order) => is_array($order) ? $order : (array) $order)->values();
+        $channelByOrder = Order::query()->whereIn('id', $rows->pluck('id'))->pluck('sales_channel_id', 'id');
+        $channels = \App\Models\SalesChannel::query()->whereIn('id', $channelByOrder->filter()->unique())->get(['id', 'code', 'name'])->keyBy('id');
+
+        return $rows->map(function (array $order) use ($channelByOrder, $channels): array {
+            $channel = $channels->get($channelByOrder->get($order['id']));
+            $order['sales_channel'] = $channel ? ['id' => $channel->id, 'code' => $channel->code, 'name' => $channel->name] : null;
+
+            return $order;
+        })->all();
     }
 
     private function indexGuard(Request $request): ?JsonResponse
@@ -307,6 +331,41 @@ class OrderController extends Controller
             'status' => 'success',
             'data' => $this->formatOrderResponse($order),
         ]);
+    }
+
+    /**
+     * Admin override of a B2B order's sales channel (approved CH-1). The channel is normally assigned by
+     * the server at acceptance; this is the only post-order change path. A reason is mandatory and the
+     * previous and new channel are audited. POS orders and cancelled orders are not overridable.
+     */
+    public function overrideChannel(\App\Http\Requests\OverrideOrderChannelRequest $request, int $id): JsonResponse
+    {
+        app(FinanceAuthorizationService::class)->assertAdminOrOwner($request->user());
+        PosOrderNotB2bException::assertB2bId($id);
+
+        $result = DB::transaction(function () use ($request, $id): array {
+            $order = Order::lockForUpdate()->findOrFail($id);
+            if ($order->status === 'Cancelled') {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('The channel of a cancelled order cannot be changed.');
+            }
+            $previous = $order->sales_channel_id;
+            $new = (int) $request->validated('sales_channel_id');
+            if ($previous !== null && (int) $previous === $new) {
+                return [$order, false, $previous];
+            }
+            $order->forceFill(['sales_channel_id' => $new])->save();
+
+            return [$order, true, $previous];
+        });
+
+        [$order, $changed, $previous] = $result;
+        if ($changed) {
+            app(\App\Services\AuditLogService::class)->record('order.channel_overridden', 'order', $order->id, [
+                'previous_channel_id' => $previous, 'new_channel_id' => $order->sales_channel_id, 'reason' => $request->validated('reason'),
+            ], 'success', $request->user()->id);
+        }
+
+        return response()->json(['status' => 'success', 'data' => ['id' => $order->id, 'sales_channel_id' => $order->sales_channel_id, 'changed' => $changed]]);
     }
 
     public function cancel(CancelOrderRequest $request, int $id): JsonResponse

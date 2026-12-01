@@ -4,10 +4,14 @@
  * POST payment create is a write (T11) — NOT guarded here.
  */
 import { apiUrl, authHeaders } from '@/lib/api';
+import { adminWrite } from '@/lib/admin-api';
 import { withDummyRead } from '@/dummy/guards';
 import { useDummyStore } from '@/dummy/store';
 import { compareRows, paginate } from '@/lib/admin-table';
 import type { FullDummy } from '@/dummy';
+
+/** `completed` = financially effective (verified, trusted cash, or applied before the lifecycle existed). */
+export type PaymentStatus = 'pending_verification' | 'completed' | 'rejected' | 'reversed';
 
 export type Payment = {
   id: number;
@@ -16,6 +20,16 @@ export type Payment = {
   payment_method: string;
   receipt_reference: string | null;
   created_at: string;
+  // Lifecycle (all optional: dummy and pre-lifecycle rows omit them).
+  status?: PaymentStatus | string;
+  recorded_by?: number | null;
+  verification_source?: 'reviewer' | 'trusted_cash' | null;
+  verified_by?: number | null;
+  verified_at?: string | null;
+  verification_reference?: string | null;
+  rejected_by?: number | null;
+  rejection_reason?: string | null;
+  reversal?: { reason: string; reversed_by: number | null; reversed_at: string; invoice_balance_before: string | null; invoice_balance_after: string | null } | null;
 };
 
 export type CreditSummary = {
@@ -169,4 +183,28 @@ export async function loadPaymentsList(
       };
     },
   );
+}
+
+// ── B2B payment lifecycle actions (dedicated permissions + maker-checker enforced by the API) ──
+// Each call throws before any network request while Dummy Mode is on (`adminWrite` asserts it).
+export const verifyPayment = async (token: string, id: number, reference?: string): Promise<Payment> =>
+  (await adminWrite<Payment>(token, 'POST', `/payments/${id}/verify`, reference ? { verification_reference: reference } : {})).data;
+
+export const rejectPayment = async (token: string, id: number, reason: string): Promise<Payment> =>
+  (await adminWrite<Payment>(token, 'POST', `/payments/${id}/reject`, { reason })).data;
+
+export const reversePayment = async (token: string, id: number, reason: string, idempotencyKey: string): Promise<Payment> =>
+  (await adminWrite<Payment>(token, 'POST', `/payments/${id}/reverse`, { reason, idempotency_key: idempotencyKey })).data;
+
+/** Label and badge colour for a payment's lifecycle state (never conflate pending with verified). */
+export function paymentStatusView(payment: Pick<Payment, 'status' | 'verification_source'>): { label: string; variant: 'blue' | 'yellow' | 'green' | 'red' | 'gray' } {
+  switch (payment.status) {
+    case 'pending_verification': return { label: 'Menunggu verifikasi', variant: 'yellow' };
+    case 'rejected': return { label: 'Ditolak', variant: 'red' };
+    case 'reversed': return { label: 'Direversal', variant: 'gray' };
+    default:
+      if (payment.verification_source === 'reviewer') return { label: 'Terverifikasi', variant: 'green' };
+      if (payment.verification_source === 'trusted_cash') return { label: 'Tunai (Finance)', variant: 'green' };
+      return { label: 'Diterapkan (data lama)', variant: 'blue' };
+  }
 }

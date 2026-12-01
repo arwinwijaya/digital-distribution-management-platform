@@ -25,7 +25,7 @@ class RbacFieldOpsCatalogTest extends TestCase
 
         $this->assertContains('field_ops', $keys);
         $this->assertContains('driver_roster', $keys);
-        $this->assertCount(30, $keys);
+        $this->assertCount(32, $keys);
     }
 
     public function test_catalog_metadata_continues_sort_order_and_grouping(): void
@@ -45,7 +45,7 @@ class RbacFieldOpsCatalogTest extends TestCase
     {
         $this->seed(RbacMatrixSeeder::class);
 
-        $this->assertSame(30, MenuDefinition::count());
+        $this->assertSame(32, MenuDefinition::count());
         foreach (['field_ops' => ['platform_owner', 'admin', 'sales', 'driver'], 'driver_roster' => ['platform_owner', 'admin']] as $key => $roles) {
             $this->assertSame(count($roles), RoleMenuAccess::where('menu_key', $key)->where('level', '!=', 'none')->count());
         }

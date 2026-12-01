@@ -41,7 +41,7 @@ class RbacPosCatalogTest extends TestCase
             ->json('data');
 
         $this->assertSame(array_keys(self::POS_LEVELS), array_keys($data));
-        $this->assertSame(30, MenuDefinition::count());
+        $this->assertSame(32, MenuDefinition::count());
         $this->assertSame(MenuDefinition::keys(), MenuDefinition::orderBy('sort_order')->pluck('key')->all());
         $this->assertFalse(config('pos.writes_enabled'));
 

@@ -52,6 +52,8 @@ class MenuDefinition extends Model
         ['key' => 'kasir_verify',              'label' => 'Verifikasi Kasir',    'group' => 'operasional', 'sort' => 28],
         ['key' => 'kasir_refund',              'label' => 'Refund Kasir',        'group' => 'operasional', 'sort' => 29],
         ['key' => 'kasir_settings',            'label' => 'Pengaturan Kasir',    'group' => 'operasional', 'sort' => 30],
+        ['key' => 'payments_verify',           'label' => 'Verifikasi Pembayaran', 'group' => 'operasional', 'sort' => 31],
+        ['key' => 'payments_reverse',          'label' => 'Reversal Pembayaran', 'group' => 'operasional', 'sort' => 32],
     ];
 
     protected $primaryKey = 'key';

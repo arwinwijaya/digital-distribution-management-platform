@@ -8,6 +8,8 @@ use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\Outlet;
 use App\Models\Payment;
+use App\Models\PaymentMethod;
+use App\Models\RoleMenuAccess;
 use App\Models\Product;
 use App\Models\SalesChannel;
 use App\Models\User;
@@ -43,20 +45,32 @@ class PosCheckoutService
     {
         $identity = 'pos:'.$cashier->id.':'.$idempotencyKey;
         $items = $this->mergeItems($data['items']);
-        $fingerprint = hash('sha256', json_encode([$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null]));
+        $method = PaymentMethod::query()->where('code', $data['payment_method'] ?? 'cash')->firstOrFail();
+        $nonCash = $method->type !== 'cash';
+        $reference = $nonCash ? trim((string) ($data['verification_reference'] ?? '')) : null;
+        if ($nonCash) {
+            $this->assertCanVerify($cashier, $method->code, $reference);
+        }
+        $fingerprint = hash('sha256', json_encode([$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null, $method->code, $reference]));
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
             try {
-                return DB::transaction(fn () => $this->run($data, $items, $cashier, $identity, $fingerprint));
+                return DB::transaction(fn () => $this->run($data, $items, $cashier, $identity, $fingerprint, $method, $reference));
             } catch (QueryException $exception) {
                 $existing = Order::where('idempotency_key', $identity)->first();
                 if ($existing) {
                     return ['receipt' => $this->receipt($existing), 'created' => false];
                 }
                 if ($attempt === 2) {
+                    $this->auditNonCashFailure($nonCash, $cashier, $method->code, $reference, $data, 'database_error');
                     throw $exception;
                 }
                 usleep(10000 * ($attempt + 1));
+            } catch (\Throwable $failure) {
+                // Funds may already have been received externally: leave a traceable exception record
+                // (after the rollback) for operations to reconcile. Nothing here claims a refund.
+                $this->auditNonCashFailure($nonCash, $cashier, $method->code, $reference, $data, $failure instanceof \Illuminate\Validation\ValidationException ? 'validation:'.implode('|', array_keys($failure->errors())) : class_basename($failure));
+                throw $failure;
             }
         }
 
@@ -73,7 +87,7 @@ class PosCheckoutService
      * @param  array<int, int>  $items  product_id => quantity
      * @return array{receipt: array<string, mixed>, created: bool}
      */
-    private function run(array $data, array $items, User $cashier, string $identity, string $fingerprint): array
+    private function run(array $data, array $items, User $cashier, string $identity, string $fingerprint, PaymentMethod $method, ?string $reference): array
     {
         $existing = Order::where('idempotency_key', $identity)->lockForUpdate()->first();
         if ($existing) {
@@ -86,7 +100,7 @@ class PosCheckoutService
 
         $seller = Outlet::query()->posSeller()->first();
         if (! $seller) {
-            throw new RuntimeException('Technical POS seller is not provisioned (php artisan pos:provision-seller).');
+            throw new \App\Exceptions\PosSellerNotProvisionedException('Technical POS seller is not provisioned (php artisan pos:provision-seller).');
         }
         $channel = $this->resolveChannel($data['sales_channel_id'] ?? null);
         $buyer = $this->resolveBuyer($data['buyer_outlet_id'] ?? null);
@@ -110,6 +124,17 @@ class PosCheckoutService
         }
 
         $receivedCents = $this->toCents($data['amount_received']);
+        if ($method->type !== 'cash') {
+            // D6: the verified amount must equal the authoritative server total. No change, no partial.
+            if ($receivedCents !== $totalCents) {
+                throw ValidationException::withMessages(['amount_received' => 'Nominal yang diverifikasi harus sama dengan total transaksi (server).']);
+            }
+            $duplicate = Payment::query()->where('payment_method', $method->code)->where('verification_reference', $reference)
+                ->whereIn('status', [Payment::STATUS_VERIFIED, Payment::STATUS_PENDING])->exists();
+            if ($duplicate) {
+                throw ValidationException::withMessages(['verification_reference' => 'Referensi verifikasi ini sudah dipakai pada pembayaran lain.']);
+            }
+        }
         if ($receivedCents < $totalCents) {
             throw ValidationException::withMessages(['amount_received' => 'Uang diterima kurang dari total belanja.']);
         }
@@ -165,16 +190,23 @@ class PosCheckoutService
             'order_id' => $order->id,
             'outlet_id' => $seller->id,
             'amount' => $total,
-            'payment_method' => 'cash',
+            'payment_method' => $method->code,
             'status' => 'completed',
             'idempotency_key' => substr(hash('sha256', $identity), 0, 64),
             'receipt_reference' => $invoice->invoice_number,
+            'recorded_by' => $cashier->id,
+            // Cash is the cashier's own count; non-cash is attested by the authorized checkout actor (D6).
+            'verification_source' => $method->type === 'cash' ? Payment::SOURCE_TRUSTED_CASH : 'pos_attested',
+            'verified_by' => $method->type === 'cash' ? null : $cashier->id,
+            'verified_at' => now(),
+            'verification_reference' => $reference,
         ]);
 
         OrderStatusHistory::create(['order_id' => $order->id, 'status' => 'Paid', 'notes' => 'POS cash checkout']);
         $this->audit->record('pos.checkout', 'order', $order->id, [
             'order_id' => $order->order_id, 'invoice_number' => $invoice->invoice_number, 'total' => $total,
             'items' => count($lines), 'fulfillment' => $data['fulfillment'], 'channel' => $channel->code,
+            'payment_method' => $method->code, 'verification_reference' => $reference,
         ], 'success', $cashier->id);
 
         return ['receipt' => $this->receipt($order, $this->fromCents($receivedCents)), 'created' => true];
@@ -188,6 +220,7 @@ class PosCheckoutService
         $buyer = $order->pos_buyer_outlet_id ? Outlet::find($order->pos_buyer_outlet_id) : null;
         $channel = $order->sales_channel_id ? SalesChannel::find($order->sales_channel_id) : null;
         $total = (string) $order->total_amount;
+        $payment = Payment::where('order_id', $order->id)->first();
         $received ??= $total;
 
         return [
@@ -199,7 +232,8 @@ class PosCheckoutService
             'sales_channel' => $channel ? ['id' => $channel->id, 'code' => $channel->code, 'name' => $channel->name] : null,
             'buyer' => $buyer ? ['id' => $buyer->id, 'name' => $buyer->name] : ['name' => 'Walk-in'],
             'fulfillment' => $order->fulfillment_method,
-            'payment_method' => 'cash',
+            'payment_method' => $payment?->payment_method ?? 'cash',
+            'verification_reference' => $payment?->verification_reference,
             'items' => $order->items->map(fn (OrderItem $item) => [
                 'product_id' => $item->product_id, 'name' => $item->product_name_snapshot,
                 'quantity' => $item->quantity, 'unit_price' => (string) $item->unit_price, 'subtotal' => (string) $item->subtotal,
@@ -247,6 +281,28 @@ class PosCheckoutService
         }
 
         return $buyer;
+    }
+
+    /** D6: only an actor holding `kasir_verify` (edit) may attest a non-cash payment. Denials are audited. */
+    private function assertCanVerify(User $cashier, string $method, ?string $reference): void
+    {
+        $level = RoleMenuAccess::query()->where('role', $cashier->role)->where('menu_key', 'kasir_verify')->value('level') ?? RoleMenuAccess::LEVEL_NONE;
+        if (RoleMenuAccess::rank($level) < RoleMenuAccess::rank(RoleMenuAccess::LEVEL_EDIT)) {
+            $this->audit->record('pos.noncash_verify_denied', 'payment_method', $method, ['verification_reference' => $reference, 'reason' => 'missing_kasir_verify'], 'failure', $cashier->id);
+            abort(403, 'Verifikasi pembayaran non-tunai memerlukan izin kasir_verify.');
+        }
+    }
+
+    /** @param array<string, mixed> $data */
+    private function auditNonCashFailure(bool $nonCash, User $cashier, string $method, ?string $reference, array $data, string $reason): void
+    {
+        if (! $nonCash) {
+            return;
+        }
+        $this->audit->record('pos.noncash_checkout_failed', 'payment_method', $method, [
+            'verification_reference' => $reference, 'amount_received' => (string) ($data['amount_received'] ?? ''), 'reason' => $reason,
+            'note' => 'Verified funds may have been received externally; reconcile manually. No refund was issued.',
+        ], 'failure', $cashier->id);
     }
 
     private function toCents(mixed $amount): int

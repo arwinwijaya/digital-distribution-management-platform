@@ -25,6 +25,7 @@ class PaymentTest extends TestCase
     protected Outlet $outlet;
     protected string $outletToken;
     protected string $adminToken;
+    protected string $financeToken;
 
     protected function setUp(): void
     {
@@ -35,10 +36,15 @@ class PaymentTest extends TestCase
         $this->outletToken = $this->postJson('/api/auth/login', ['email' => 'payment-outlet@ddp.test', 'password' => 'password123'])->json('data.token');
         $admin = User::factory()->admin()->create(['email' => 'payment-admin@ddp.test', 'password' => Hash::make('password123')]);
         $this->adminToken = $this->postJson('/api/auth/login', ['email' => $admin->email, 'password' => 'password123'])->json('data.token');
+        // Approved P1: only a Finance user recording CASH is applied immediately; outlet/admin
+        // submissions are pending until an independent reviewer verifies them.
+        $finance = User::factory()->finance()->create(['email' => 'payment-finance@ddp.test', 'password' => Hash::make('password123')]);
+        $this->financeToken = $this->postJson('/api/auth/login', ['email' => $finance->email, 'password' => 'password123'])->json('data.token');
     }
 
     protected function outletHeaders(): array { return ['Authorization' => "Bearer {$this->outletToken}"]; }
     protected function adminHeaders(): array { return ['Authorization' => "Bearer {$this->adminToken}"]; }
+    protected function financeHeaders(): array { return ['Authorization' => "Bearer {$this->financeToken}"]; }
 
     protected function createOrder(float $total, string $identity): Order
     {
@@ -60,7 +66,7 @@ class PaymentTest extends TestCase
 
     protected function recordPayment(Order $order, float $amount, string $identity): TestResponse
     {
-        return $this->withHeaders($this->adminHeaders())->postJson('/api/payments', ['order_id' => $order->id, 'amount' => $amount, 'payment_method' => 'cash', 'idempotency_key' => $identity]);
+        return $this->withHeaders($this->financeHeaders())->postJson('/api/payments', ['order_id' => $order->id, 'amount' => $amount, 'payment_method' => 'cash', 'idempotency_key' => $identity]);
     }
 
     protected function setCreditLimit(float $amount): void
@@ -91,7 +97,7 @@ class PaymentTest extends TestCase
         });
         $order = $this->deliveredOrder(100000);
 
-        $response = $this->withHeaders($this->adminHeaders())->postJson('/api/payments', [
+        $response = $this->withHeaders($this->financeHeaders())->postJson('/api/payments', [
             'order_id' => $order->order_id,
             'amount' => 40000,
             'payment_method' => 'cash',

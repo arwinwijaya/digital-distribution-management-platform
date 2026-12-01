@@ -22,7 +22,7 @@ class PosCheckoutController extends Controller
 
         try {
             $result = $this->checkout->checkout($data, $request->user(), $data['idempotency_key']);
-        } catch (RuntimeException $exception) {
+        } catch (\App\Exceptions\PosSellerNotProvisionedException) {
             return response()->json(['status' => 'error', 'code' => 'pos_seller_not_provisioned', 'message' => 'Penjual teknis POS belum disiapkan.'], 503);
         }
 
@@ -56,6 +56,8 @@ class PosCheckoutController extends Controller
         return response()->json(['status' => 'success', 'data' => [
             'writes_enabled' => (bool) config('pos.writes_enabled', false),
             'settings' => app(\App\Services\SettingsService::class)->all(),
+            'payment_methods' => \App\Models\PaymentMethod::where('is_active', true)->orderBy('id')->get(['code', 'name', 'type']),
+            'can_verify_noncash' => \App\Models\RoleMenuAccess::rank(\App\Models\RoleMenuAccess::query()->where('role', request()->user()->role)->where('menu_key', 'kasir_verify')->value('level') ?? 'none') >= \App\Models\RoleMenuAccess::rank('edit'),
             'seller_provisioned' => Outlet::query()->posSeller()->exists(),
             'sales_channels' => SalesChannel::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'type']),
             'outlets' => Outlet::query()->nonTechnical()->active()->orderBy('name')->limit(500)->get(['id', 'name']),

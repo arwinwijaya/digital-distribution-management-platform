@@ -231,6 +231,8 @@ export interface AdminOutlet {
   latitude?: number | null;
   longitude?: number | null;
   phone?: string | null;
+  /** Admin-set default sales channel for this outlet's B2B orders (server-assigned; see SYSTEM_DESIGN 6.1). */
+  default_sales_channel_id?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -283,6 +285,7 @@ export interface OutletInput {
   latitude?: number | null;
   longitude?: number | null;
   is_active?: boolean;
+  default_sales_channel_id?: number | null;
 }
 
 function parseError(data: unknown, fallback: string): string {
@@ -337,6 +340,17 @@ export async function createOutlet(token: string, payload: OutletInput): Promise
   const data = await response.json();
   if (!response.ok) throw new Error(parseError(data, 'Outlet tidak dapat dibuat.'));
   return (data.data ?? data) as AdminOutlet;
+}
+
+export type ActiveSalesChannel = { id: number; code: string; name: string };
+
+/** Active channels for the default-channel selector. Dummy Mode has none (no network, no live data). */
+export async function loadActiveSalesChannels(token: string): Promise<ActiveSalesChannel[]> {
+  if (useDummyStore.getState().isDummy) return [];
+  const response = await fetch(apiUrl('/admin/sales-channels?active_only=1'), { headers: authHeaders(token) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(parseError(data, 'Sales channel tidak dapat dimuat.'));
+  return Array.isArray(data.data) ? (data.data as ActiveSalesChannel[]) : [];
 }
 
 export async function updateOutlet(token: string, outletId: number, payload: Partial<AdminOutlet> & { name?: string; category?: string; phone?: string; territory_id?: number | null; address?: string; city?: string; district?: string; is_active?: boolean }): Promise<AdminOutlet> {

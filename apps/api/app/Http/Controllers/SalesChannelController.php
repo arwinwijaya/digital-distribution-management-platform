@@ -47,11 +47,11 @@ class SalesChannelController extends Controller
     public function destroy(int $id): JsonResponse
     {
         $channel = SalesChannel::findOrFail($id);
-        if (Order::where('sales_channel_id', $channel->id)->exists()) {
+        if (Order::where('sales_channel_id', $channel->id)->exists() || \App\Models\Outlet::where('default_sales_channel_id', $channel->id)->exists()) {
             $channel->update(['is_active' => false]);
-            $this->audit->record('sales_channel.deactivated', 'sales_channel', $channel->id, ['code' => $channel->code, 'reason' => 'referenced_by_orders']);
+            $this->audit->record('sales_channel.deactivated', 'sales_channel', $channel->id, ['code' => $channel->code, 'reason' => 'referenced_by_orders_or_outlets']);
 
-            return response()->json(['status' => 'success', 'data' => $channel->fresh(), 'message' => 'Channel dipakai transaksi, dinonaktifkan.']);
+            return response()->json(['status' => 'success', 'data' => $channel->fresh(), 'message' => 'Channel dipakai transaksi atau outlet, dinonaktifkan.']);
         }
 
         $channel->delete();

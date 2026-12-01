@@ -75,6 +75,23 @@ class AuthController extends Controller
     /**
      * Handle user login
      */
+    /**
+     * Record a failed login without letting automated floods grow the audit table: at most 5 rows per
+     * (account, IP) and 20 per IP in any 5 minutes. Beyond that the limiter's single `auth.login_throttled`
+     * event carries the signal. Only a hash of the email is stored.
+     */
+    private function auditFailedLogin(Request $request, ?User $user, string $reason): void
+    {
+        $email = strtolower(trim((string) $request->input('email')));
+        $ip = (string) $request->ip();
+        $record = fn () => app(\App\Services\AuditLogService::class)->record('auth.login_failed', 'user', $user?->id, [
+            'email_hash' => substr(hash('sha256', $email), 0, 16), 'ip' => $ip, 'reason' => $reason,
+        ], 'failure', $user?->id);
+        \Illuminate\Support\Facades\RateLimiter::attempt('login:fail-audit:ip:'.$ip, 20, function () use ($email, $ip, $record): void {
+            \Illuminate\Support\Facades\RateLimiter::attempt('login:fail-audit:ai:'.hash('sha256', $email.'|'.$ip), 5, $record, 300);
+        }, 300);
+    }
+
     public function login(Request $request): JsonResponse
     {
         $request->validate([
@@ -85,7 +102,7 @@ class AuthController extends Controller
         $user = User::where('email', $request->email)->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
-            app(\App\Services\AuditLogService::class)->record('auth.login_failed', 'user', $user?->id, ['email_hash' => substr(hash('sha256', strtolower((string) $request->email)), 0, 16), 'ip' => $request->ip(), 'reason' => 'invalid_credentials'], 'failure', $user?->id);
+            $this->auditFailedLogin($request, $user, 'invalid_credentials');
             return response()->json([
                 'status' => 'error',
                 'message' => 'Invalid credentials.',
@@ -93,7 +110,7 @@ class AuthController extends Controller
         }
 
         if (! $user->is_active) {
-            app(\App\Services\AuditLogService::class)->record('auth.login_failed', 'user', $user->id, ['ip' => $request->ip(), 'reason' => 'inactive_account'], 'failure', $user->id);
+            $this->auditFailedLogin($request, $user, 'inactive_account');
             return response()->json([
                 'status' => 'error',
                 'message' => 'Account is inactive.',

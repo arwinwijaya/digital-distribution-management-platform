@@ -47,15 +47,19 @@ final class PaymentConcurrencyHarness
         ));
         DB::purge(self::CONNECTION);
         Artisan::call('migrate:fresh', ['--database' => self::CONNECTION, '--force' => true]);
+        // Routes are RBAC-gated; a fresh race database has an empty matrix, so every request would 403
+        // before reaching the race. Seed the default matrix like TestCase does.
+        Artisan::call('db:seed', ['--class' => \Database\Seeders\RbacMatrixSeeder::class, '--database' => self::CONNECTION, '--force' => true]);
         $this->http = new PaymentConcurrencyHttp($this->connection, $this->database);
     }
 
     public function createPaymentFixture(): Order
     {
+        // Approved P1: Finance-recorded cash is applied immediately, which is what this race exercises.
         $admin = User::factory()->make([
             'email' => 'payment-race-admin@example.test',
             'password' => Hash::make('password123'),
-            'role' => 'admin',
+            'role' => 'finance',
         ]);
         $this->save($admin);
 
@@ -99,6 +103,69 @@ final class PaymentConcurrencyHarness
         ]));
 
         return $order;
+    }
+
+    /**
+     * Lifecycle race fixture: one delivered 100,000 order with an unpaid invoice and one user per role
+     * needed by the verification/rejection/reversal races (all use password `password123`).
+     *
+     * @return array{order: Order, invoice: Invoice, users: array<string, User>}
+     */
+    public function createLifecycleFixture(): array
+    {
+        $users = [];
+        foreach (['finance' => 'finance', 'admin_a' => 'admin', 'admin_b' => 'admin', 'admin_c' => 'admin', 'owner' => 'platform_owner', 'outlet' => 'outlet'] as $key => $role) {
+            $user = User::factory()->make(['email' => 'lc-'.$key.'@example.test', 'password' => Hash::make('password123'), 'role' => $role]);
+            $this->save($user);
+            $users[$key] = $user;
+        }
+        $outlet = Outlet::factory()->make(['user_id' => $users['outlet']->id, 'is_active' => true]);
+        $this->save($outlet);
+        $order = new Order([
+            'order_id' => 'ORD-RACE-LC', 'outlet_id' => $outlet->id, 'status' => 'Delivered', 'total_amount' => 100000,
+            'paid_amount' => 0, 'commission_percentage' => 2.00, 'idempotency_key' => 'race-lc-order',
+        ]);
+        $this->save($order);
+        $invoice = new Invoice([
+            'order_id' => $order->id, 'outlet_id' => $outlet->id, 'invoice_number' => 'INV-RACE-LC',
+            'issue_date' => now()->subDays(7)->toDateString(), 'due_date' => now()->addDays(7)->toDateString(),
+            'total_amount' => 100000, 'paid_amount' => 0, 'balance_amount' => 100000, 'status' => Invoice::UNPAID,
+        ]);
+        $this->save($invoice);
+
+        return ['order' => $order, 'invoice' => $invoice, 'users' => $users];
+    }
+
+    /** Insert a payment row in the given lifecycle state, then keep order/invoice consistent with it. */
+    public function insertPayment(Order $order, string $key, string $amount, string $status, ?User $recordedBy): \App\Models\Payment
+    {
+        $payment = new \App\Models\Payment([
+            'order_id' => $order->id, 'outlet_id' => $order->outlet_id, 'amount' => $amount, 'payment_method' => 'bank_transfer',
+            'status' => $status, 'idempotency_key' => $key, 'recorded_by' => $recordedBy?->id,
+            'verification_source' => $status === 'completed' ? 'reviewer' : null,
+        ]);
+        $this->save($payment);
+        if ($status === 'completed') {
+            $paid = (float) \App\Models\Payment::on(self::CONNECTION)->where('order_id', $order->id)->where('status', 'completed')->sum('amount');
+            DB::connection(self::CONNECTION)->table('orders')->where('id', $order->id)->update(['paid_amount' => $paid, 'status' => 'Partially Paid']);
+            DB::connection(self::CONNECTION)->table('invoices')->where('order_id', $order->id)->update(['paid_amount' => $paid, 'balance_amount' => 100000 - $paid, 'status' => Invoice::PARTIALLY_PAID]);
+        }
+
+        return $payment;
+    }
+
+    public function loginAs(string $email): string
+    {
+        return $this->http->loginAs($email);
+    }
+
+    /**
+     * @param  array<int, array{method: string, path: string, token: string, body: array<string, mixed>}>  $requests
+     * @return array<int, array{status: int, body: string, json: array<string, mixed>|null}>
+     */
+    public function runConcurrentRequests(array $requests): array
+    {
+        return $this->http->runConcurrentRequests($requests);
     }
 
     public function startServers(): void

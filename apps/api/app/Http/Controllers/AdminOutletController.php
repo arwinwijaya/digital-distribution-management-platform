@@ -161,7 +161,7 @@ class AdminOutletController extends Controller
 
         $outlet = Outlet::nonTechnical()->findOrFail($id);
         $outlet->update($request->validated());
-        app(\App\Services\AuditLogService::class)->record('outlet.updated', 'outlet', $outlet->id, array_intersect_key($request->validated(), array_flip(['name', 'category', 'is_active', 'territory_id', 'credit_limit'])));
+        app(\App\Services\AuditLogService::class)->record('outlet.updated', 'outlet', $outlet->id, array_intersect_key($request->validated(), array_flip(['name', 'category', 'is_active', 'territory_id', 'credit_limit', 'default_sales_channel_id'])));
 
         return response()->json([
             'status' => 'success',

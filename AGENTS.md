@@ -70,6 +70,7 @@ Layering: Route → Controller (thin) → FormRequest (validation) → Service (
 - Authorization follows each route's existing policy: use `FinanceAuthorizationService` assertions where applicable and `rbac:<menu>:<read|edit>` middleware on menu-permission routes (`app/Http/Middleware/Rbac.php`). Never check `role === 'admin'` for admin authorization (`platform_owner` must also pass). Frontend RBAC mirrors `RbacMatrixSeeder` / `MenuDefinition`.
 - Mutations touching orders, credit, invoices, payments, stock: `DB::transaction` with `lockForUpdate()` on the aggregate root and stable lock ordering (products by id); retryable writes carry an idempotency key + payload hash (reference: `OrderCreationService::create`).
 - Money: integer cents internally, 2-dp decimal strings at the boundary; never float-compare currency.
+- Payments: `payments.status = 'completed'` is the only financially effective state (new consumers must filter on it); change balances only through `PaymentService::settle()`; lock outlet, order, invoice, payment in that order. Lifecycle, maker-checker and reversal rules: `SYSTEM_DESIGN.md` §6.2.
 - Preserve each endpoint's established response contract; the common shapes are `{status:'success', data}` / `{status:'error', message|code}`. Use the established 403 / 409 (`ConflictHttpException`) / 422 (`ValidationException::withMessages`) handling.
 - `env()` only inside `config/*.php`.
 - Migrations: new migration files only (never edit applied ones); must work on PostgreSQL **and** SQLite (tests); additive/backward-compatible by default.
@@ -92,7 +93,7 @@ Run what your change touches, from the stated directory, and report real results
 | Change | Required checks |
 |---|---|
 | `apps/api` code | `vendor/bin/pint --test <touched paths>` (non-mutating), `php artisan test` (targeted `--filter` while iterating, full suite before declaring done) |
-| Locking / concurrency / PG-specific SQL | Also `vendor/bin/phpunit -c phpunit.pgsql.xml ...` against an isolated PostgreSQL; positive test count, zero skips |
+| Locking / concurrency / PG-specific SQL | Also `vendor/bin/phpunit -c phpunit.pgsql.xml --testsuite Concurrency` against an isolated PostgreSQL (throwaway `postgres:16-alpine`, DB_* in the environment, never the operational DB); positive test count, zero skips |
 | `apps/web` code | `npm run lint`, `npm test`; `npm run test:e2e` when the end-to-end order flow changes |
 | Docs / governance only | Verify every path, command, and claim you wrote against the repo; no app tests required |
 

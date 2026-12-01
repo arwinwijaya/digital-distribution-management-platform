@@ -345,6 +345,10 @@ class OrderCreationService
         float $discountAmount = 0.0,
         ?int $salesUserId = null,
     ): Order {
+        // Authoritative, server-side: a sales rep creating the order or the outlet itself. Never client-supplied.
+        $source = $salesUserId !== null ? SalesChannelResolver::SOURCE_SALES : SalesChannelResolver::SOURCE_OUTLET;
+        $channel = app(SalesChannelResolver::class)->resolve($outlet, $source);
+
         $order = Order::create([
             'order_id' => Order::generateUniqueOrderId(),
             'outlet_id' => $outlet->id,
@@ -356,7 +360,13 @@ class OrderCreationService
             'idempotency_payload_hash' => self::promotionPayloadFingerprint(self::payloadFingerprint($items), $promotionId),
             'promotion_id' => $promotionId,
             'discount_amount' => $discountAmount,
+            'sales_channel_id' => $channel?->id,
         ]);
+        if ($channel === null) {
+            app(AuditLogService::class)->record('order.channel_unresolved', 'order', $order->id, [
+                'outlet_id' => $outlet->id, 'source' => $source, 'reason' => 'no_active_default_or_source_channel',
+            ], 'failure', $salesUserId);
+        }
 
         foreach ($items as $item) {
             $orderItem = OrderItem::create(array_merge($item, ['order_id' => $order->id]));

@@ -135,6 +135,14 @@ class RbacMatrixSeeder extends Seeder
         'kasir_settings' => [
             'platform_owner' => 'edit', 'admin' => 'edit',
         ],
+        // B2B payment lifecycle. Deliberately NOT granted to finance/other roles by default;
+        // grant them through the RBAC matrix when the organisation designates reviewers.
+        'payments_verify' => [
+            'platform_owner' => 'edit', 'admin' => 'edit',
+        ],
+        'payments_reverse' => [
+            'platform_owner' => 'edit', 'admin' => 'edit',
+        ],
     ];
 
     /** Expected count is derived from named defaults, avoiding stale totals. */

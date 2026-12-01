@@ -53,10 +53,12 @@ class RbacAiActionsCatalogTest extends TestCase
             'kasir_verify',
             'kasir_refund',
             'kasir_settings',
+            'payments_verify',
+            'payments_reverse',
         ];
 
         $this->assertSame($expectedKeys, MenuDefinition::keys());
-        $this->assertCount(30, MenuDefinition::keys());
+        $this->assertCount(32, MenuDefinition::keys());
     }
 
     public function test_catalog_metadata_continues_sort_order_and_grouping(): void
@@ -83,7 +85,7 @@ class RbacAiActionsCatalogTest extends TestCase
     {
         $this->seed(RbacMatrixSeeder::class);
 
-        $this->assertSame(30, MenuDefinition::count());
+        $this->assertSame(32, MenuDefinition::count());
         $this->assertSame(RbacMatrixSeeder::expectedNonNoneCount(), RoleMenuAccess::where('level', '!=', 'none')->count());
     }
 

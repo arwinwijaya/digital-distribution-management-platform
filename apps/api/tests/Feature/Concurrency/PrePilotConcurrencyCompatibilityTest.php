@@ -114,7 +114,8 @@ class PrePilotConcurrencyCompatibilityTest extends TestCase
             'status' => Invoice::UNPAID,
         ]);
 
-        $admin = User::factory()->admin()->create([
+        // Approved P1: a Finance user recording cash is the immediately-applied path.
+        $admin = User::factory()->finance()->create([
             'email' => 'concurrency-admin-payment@ddp.test',
             'password' => Hash::make('password123'),
         ]);

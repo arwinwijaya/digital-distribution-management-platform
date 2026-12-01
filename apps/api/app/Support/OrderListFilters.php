@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 class OrderListFilters
 {
     private const ALLOWED_QUERY_KEYS = [
-        'limit', 'cursor', 'sort', 'order', 'outlet_id', 'status', 'start', 'end',
+        'limit', 'cursor', 'sort', 'order', 'outlet_id', 'status', 'start', 'end', 'include_channel',
     ];
 
     private const CANONICAL_STATUSES = ['New', 'Confirmed', 'Delivered', 'Partially Paid', 'Paid', 'Cancelled', 'Canceled'];

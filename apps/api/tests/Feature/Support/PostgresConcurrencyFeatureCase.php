@@ -92,6 +92,10 @@ abstract class PostgresConcurrencyFeatureCase extends TestCase
                 DB::table('orders')->whereIn('id', $orderIds)->delete();
             }
             $this->admin?->delete();
+            // The stock ledger restricts product deletes by design; remove this fixture's rows first.
+            if ($this->product) {
+                DB::table('stock_movements')->where('product_id', $this->product->id)->delete();
+            }
             $this->product?->delete();
             $this->outlet->delete();
         }

@@ -58,6 +58,7 @@ class Kernel extends HttpKernel
     protected $middlewareAliases = [
         'auth' => \App\Http\Middleware\Authenticate::class,
         'rbac' => \App\Http\Middleware\Rbac::class,
+        'login.limit' => \App\Http\Middleware\LimitLoginAttempts::class,
         'pos.writes' => \App\Http\Middleware\RequirePosWrites::class,
         'reject.stale_jwt' => \App\Http\Middleware\RejectStaleJwt::class,
         'auth.basic' => \Illuminate\Auth\Middleware\AuthenticateWithBasicAuth::class,

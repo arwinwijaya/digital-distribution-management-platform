@@ -43,6 +43,8 @@ export const MENU_KEYS = [
   'kasir_verify',
   'kasir_refund',
   'kasir_settings',
+  'payments_verify',
+  'payments_reverse',
 ] as const;
 
 export type MenuKey = (typeof MENU_KEYS)[number];
@@ -164,6 +166,12 @@ export const DUMMY_RBAC_MATRIX: Record<MenuKey, Partial<Record<RbacRole, RbacLev
     platform_owner: 'edit', admin: 'edit',
   },
   kasir_settings: {
+    platform_owner: 'edit', admin: 'edit',
+  },
+  payments_verify: {
+    platform_owner: 'edit', admin: 'edit',
+  },
+  payments_reverse: {
     platform_owner: 'edit', admin: 'edit',
   },
 };

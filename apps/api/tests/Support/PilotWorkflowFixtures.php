@@ -115,7 +115,11 @@ trait PilotWorkflowFixtures
 
     protected function recordPilotPayment(Order $order, int $amount, string $idempotencyKey): TestResponse
     {
-        return $this->withToken($this->pilotAdminToken)->postJson('/api/payments', [
+        // Approved P1: Finance-recorded cash is the trusted path that applies immediately.
+        $finance = \App\Models\User::factory()->finance()->create();
+        $token = app(\App\Services\AuthService::class)->createToken($finance)['token'];
+
+        return $this->withToken($token)->postJson('/api/payments', [
             'order_id' => $order->id,
             'amount' => $amount,
             'payment_method' => 'cash',

@@ -31,6 +31,8 @@ class UpdateOutletRequest extends FormRequest
             'latitude' => 'sometimes|nullable|numeric|between:-90,90',
             'longitude' => 'sometimes|nullable|numeric|between:-180,180',
             'is_active' => 'sometimes|boolean',
+            // Admin-set default sales channel for this outlet's B2B orders (must be an active channel).
+            'default_sales_channel_id' => ['sometimes', 'nullable', 'integer', Rule::exists('sales_channels', 'id')->where('is_active', true)],
         ];
     }
 }

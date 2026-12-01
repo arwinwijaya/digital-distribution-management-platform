@@ -39,10 +39,11 @@ class AdminProductListController extends ProductController
     {
         $term = Product::normalizeCode(ListQuery::scalarString($request, 'search', '')) ?? '';
         if ($term !== '') {
-            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+            // Case-insensitive on every database: LIKE is case-sensitive on PostgreSQL (production), not on SQLite.
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($term)).'%';
             $query->where(fn (Builder $group) => $group
-                ->where('products.name', 'like', $like)
-                ->orWhere('products.sku', 'like', $like)
+                ->whereRaw('LOWER(products.name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(products.sku) LIKE ?', [$like])
                 ->orWhere('products.barcode', $term));
         }
 

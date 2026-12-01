@@ -38,6 +38,7 @@ class Order extends Model
         'idempotency_payload_hash',
         'promotion_id',
         'discount_amount',
+        'sales_channel_id',
     ];
 
     /**

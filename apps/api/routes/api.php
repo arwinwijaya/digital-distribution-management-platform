@@ -61,7 +61,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public routes
 Route::post('/auth/register', [AuthController::class, 'registerOutlet']);
-Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('login.limit');
 // Provider delivery is public by transport, but the controller verifies its HMAC signature.
 Route::post('/whatsapp/webhook', [WhatsAppController::class, 'webhook']);
 
@@ -183,6 +183,7 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/admin/orders', [OrderController::class, 'index'])->middleware('rbac:admin_orders:read');
     Route::get('/admin/orders/{id}', [OrderController::class, 'show'])->middleware('rbac:admin_orders:read');
     Route::put('/orders/{id}/approve', [OrderController::class, 'approve'])->middleware('rbac:admin_orders:edit');
+    Route::patch('/admin/orders/{id}/sales-channel', [OrderController::class, 'overrideChannel'])->middleware('rbac:admin_orders:edit');
     Route::put('/orders/{id}/cancel', [OrderController::class, 'cancel'])->middleware('rbac:orders:edit');
 
     // A single corporate invoice template; finance may read but only admin may edit.
@@ -229,6 +230,10 @@ Route::middleware('auth:api')->group(function () {
     // Payment routes
     Route::post('/payments', [PaymentController::class, 'store'])->middleware('rbac:payments:edit');
     Route::get('/payments', [PaymentController::class, 'index'])->middleware('rbac:payments:read');
+    // B2B payment lifecycle: dedicated permissions + maker-checker in the service.
+    Route::post('/payments/{id}/verify', [PaymentController::class, 'verify'])->middleware('rbac:payments_verify:edit');
+    Route::post('/payments/{id}/reject', [PaymentController::class, 'reject'])->middleware('rbac:payments_verify:edit');
+    Route::post('/payments/{id}/reverse', [PaymentController::class, 'reverse'])->middleware('rbac:payments_reverse:edit');
 
     // Owner analytics routes
     Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard'])->middleware('rbac:analytics:read');

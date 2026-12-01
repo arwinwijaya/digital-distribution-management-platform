@@ -39,6 +39,9 @@ final class InvoiceConcurrencyHarness
         ));
         DB::purge(self::CONNECTION);
         Artisan::call('migrate:fresh', ['--database' => self::CONNECTION, '--force' => true]);
+        // Routes are RBAC-gated; a fresh race database has an empty matrix, so every request would 403
+        // before reaching the race. Seed the default matrix like TestCase does.
+        Artisan::call('db:seed', ['--class' => \Database\Seeders\RbacMatrixSeeder::class, '--database' => self::CONNECTION, '--force' => true]);
         $this->http = new InvoiceConcurrencyHttp($this->connection, $this->database);
     }
 

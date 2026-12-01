@@ -9,6 +9,8 @@ jest.mock('@/lib/api', () => ({
 }));
 
 jest.mock('@/app/payments/api', () => ({
+  // Keep the real status helpers; only the network loader is stubbed.
+  ...jest.requireActual('@/app/payments/api'),
   loadPaymentsList: jest.fn(),
 }));
 

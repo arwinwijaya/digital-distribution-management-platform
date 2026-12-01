@@ -45,15 +45,18 @@ const EXPECTED_MENU_KEYS = [
   'kasir_verify',
   'kasir_refund',
   'kasir_settings',
+  'payments_verify',
+  'payments_reverse',
 ] as const;
 
 describe('DUMMY_RBAC_MATRIX shape', () => {
-  it('pos_t02_boundary_2: exposes all 30 keys in canonical order and resolves Kasir permissions', () => {
-    expect(MENU_KEYS).toHaveLength(30);
-    expect(new Set(MENU_KEYS).size).toBe(30);
+  it('pos_t02_boundary_2: exposes all 32 keys in canonical order and resolves Kasir permissions', () => {
+    expect(MENU_KEYS).toHaveLength(32);
+    expect(new Set(MENU_KEYS).size).toBe(32);
     expect([...MENU_KEYS]).toEqual([...EXPECTED_MENU_KEYS]);
     expect(MENU_KEYS.slice(0, 25)).toEqual([...EXPECTED_MENU_KEYS.slice(0, 25)]);
-    expect(MENU_KEYS.slice(25)).toEqual(['kasir', 'kasir_discount', 'kasir_verify', 'kasir_refund', 'kasir_settings']);
+    expect(MENU_KEYS.slice(25, 30)).toEqual(['kasir', 'kasir_discount', 'kasir_verify', 'kasir_refund', 'kasir_settings']);
+    expect(MENU_KEYS.slice(30)).toEqual(['payments_verify', 'payments_reverse']);
 
     const expected = {
       platform_owner: ['edit', 'edit', 'edit', 'edit', 'edit'],
@@ -64,7 +67,7 @@ describe('DUMMY_RBAC_MATRIX shape', () => {
       driver: ['none', 'none', 'none', 'none', 'none'],
       finance: ['read', 'none', 'none', 'none', 'none'],
     } as const;
-    const posKeys = MENU_KEYS.slice(25);
+    const posKeys = MENU_KEYS.slice(25, 30);
     for (const role of ROLES) {
       expect(posKeys.map((key) => getDummyMatrix(role)[key])).toEqual(expected[role]);
     }
@@ -74,10 +77,10 @@ describe('DUMMY_RBAC_MATRIX shape', () => {
     expect(ROLES).toHaveLength(7);
   });
 
-  it('resolves a 30-key map for every known role', () => {
+  it('resolves a 32-key map for every known role', () => {
     for (const role of ROLES) {
       const map = getDummyMatrix(role);
-      expect(Object.keys(map)).toHaveLength(30);
+      expect(Object.keys(map)).toHaveLength(32);
       for (const key of MENU_KEYS) {
         expect(['none', 'read', 'edit']).toContain(map[key]);
       }
@@ -88,7 +91,7 @@ describe('DUMMY_RBAC_MATRIX shape', () => {
 describe('getDummyMatrix fallback', () => {
   it('returns all-none for an unknown role', () => {
     const map = getDummyMatrix('unknown');
-    expect(Object.keys(map)).toHaveLength(30);
+    expect(Object.keys(map)).toHaveLength(32);
     for (const key of MENU_KEYS) {
       expect(map[key]).toBe('none');
     }
@@ -96,7 +99,7 @@ describe('getDummyMatrix fallback', () => {
 
   it('returns all-none for a null role', () => {
     const map = getDummyMatrix(null);
-    expect(Object.keys(map)).toHaveLength(30);
+    expect(Object.keys(map)).toHaveLength(32);
     for (const key of MENU_KEYS) {
       expect(map[key]).toBe('none');
     }

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoginForm from '@/components/LoginForm';
 import { getStoredToken } from '@/lib/api';
-import { fetchAdminOutlets, fetchOutletOrders, fetchOutletSummary, createOutlet, updateOutlet, type AdminOutlet, type OutletOrder, type OutletSummary } from './api';
+import { fetchAdminOutlets, fetchOutletOrders, fetchOutletSummary, createOutlet, updateOutlet, loadActiveSalesChannels, type ActiveSalesChannel, type AdminOutlet, type OutletOrder, type OutletSummary } from './api';
 import { useDummyRefresh } from '@/dummy/guards';
 import { Button, Card, EmptyState, Input, Modal, PageHeader, Select, Table, TableSummary, TablePagination, TableDensityToggle } from '@/components/ui';
 import { useTableDensity } from '@/hooks/useTableDensity';
@@ -20,6 +20,7 @@ interface OutletForm {
   city: string;
   district: string;
   territory_id: string;
+  default_sales_channel_id: string;
   is_active: boolean;
 }
 
@@ -31,6 +32,7 @@ const EMPTY_FORM: OutletForm = {
   city: '',
   district: '',
   territory_id: '',
+  default_sales_channel_id: '',
   is_active: true,
 };
 
@@ -47,6 +49,7 @@ export default function AdminOutletsPage() {
   const [category, setCategory] = useState('');
   const [territoryId, setTerritoryId] = useState('');
   const [isActive, setIsActive] = useState('');
+  const [channels, setChannels] = useState<ActiveSalesChannel[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminOutlet | null>(null);
   const [form, setForm] = useState<OutletForm>(EMPTY_FORM);
@@ -109,11 +112,18 @@ export default function AdminOutletsPage() {
 
   useDummyRefresh(() => { if (token) void loadOutlets(token, { resetCursor: true }); });
 
+  /** Channels are only needed by the form, so they load when it opens (once per page visit). */
+  function ensureChannels() {
+    if (token && channels.length === 0) loadActiveSalesChannels(token).then(setChannels).catch(() => setChannels([]));
+  }
+
   function openCreateForm() {
+    ensureChannels();
     setEditing(null); setForm(EMPTY_FORM); setFormOpen(true); setActionError(null); setActionSuccess(null);
   }
 
   function openEditForm(outlet: AdminOutlet) {
+    ensureChannels();
     setEditing(outlet);
     setForm({
       name: outlet.name ?? '',
@@ -123,6 +133,7 @@ export default function AdminOutletsPage() {
       city: outlet.city ?? '',
       district: outlet.district ?? '',
       territory_id: outlet.territory_id != null ? String(outlet.territory_id) : '',
+      default_sales_channel_id: outlet.default_sales_channel_id != null ? String(outlet.default_sales_channel_id) : '',
       is_active: outlet.is_active ?? true,
     });
     setFormOpen(true); setActionError(null); setActionSuccess(null);
@@ -148,7 +159,12 @@ export default function AdminOutletsPage() {
     if (!form.address.trim() || !form.city.trim() || !form.district.trim()) { setActionError('Alamat, kota, dan kecamatan wajib diisi.'); return; }
     setSaving(true); setActionError(null); setActionSuccess(null);
     try {
-      const payload = buildPayload();
+      const payload: ReturnType<typeof buildPayload> & { default_sales_channel_id?: number | null } = buildPayload();
+      // Sent only when it actually changes, so unrelated edits can never overwrite the configured default.
+      const nextChannel = form.default_sales_channel_id !== '' ? Number(form.default_sales_channel_id) : null;
+      if (editing ? nextChannel !== (editing.default_sales_channel_id ?? null) : nextChannel !== null) {
+        payload.default_sales_channel_id = nextChannel;
+      }
       if (editing) {
         const updated = await updateOutlet(token, editing.id, payload);
         setOutlets((prev) => prev.map((o) => (o.id === editing.id ? { ...o, ...updated } : o)));
@@ -354,6 +370,15 @@ export default function AdminOutletsPage() {
             <Input label="Kecamatan" value={form.district} onChange={(e) => setForm((f) => ({ ...f, district: e.target.value }))} />
           </div>
           <Input label="Wilayah (ID)" type="number" min="0" placeholder="mis. 1" value={form.territory_id} onChange={(e) => setForm((f) => ({ ...f, territory_id: e.target.value }))} />
+          {channels.length > 0 && (
+            <div>
+              <Select label="Sales channel default (B2B)" value={form.default_sales_channel_id} onChange={(e) => setForm((f) => ({ ...f, default_sales_channel_id: e.target.value }))} data-testid="outlet-default-channel">
+                <option value="">Otomatis (sesuai sumber pesanan)</option>
+                {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+              </Select>
+              <p className="mt-1 text-xs text-gray-500">Server menetapkan channel pesanan B2B. Perubahan hanya berlaku untuk pesanan berikutnya, bukan riwayat.</p>
+            </div>
+          )}
           <Select label="Status" value={form.is_active ? 'true' : 'false'} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.value === 'true' }))}>
             <option value="true">Aktif</option>
             <option value="false">Nonaktif</option>

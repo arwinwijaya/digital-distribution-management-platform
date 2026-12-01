@@ -96,6 +96,69 @@ final class PaymentConcurrencyHttp
         return $responses;
     }
 
+    /**
+     * Run exactly two arbitrary requests at the same time, one per HTTP worker/server.
+     *
+     * @param  array<int, array{method: string, path: string, token: string, body: array<string, mixed>}>  $requests
+     * @return array<int, array{status: int, body: string, json: array<string, mixed>|null}>
+     */
+    public function runConcurrentRequests(array $requests): array
+    {
+        if ($this->barrierDirectory === null || count($this->servers) !== 2 || count($requests) !== 2) {
+            throw new RuntimeException('Exactly two requests and two running race servers are required.');
+        }
+
+        $worker = base_path('tests/Support/http_request.php');
+        $processes = [];
+        $files = [];
+        foreach (array_values($requests) as $index => $request) {
+            $input = $this->barrierDirectory.DIRECTORY_SEPARATOR.'request-'.$index.'.json';
+            $output = $this->barrierDirectory.DIRECTORY_SEPARATOR.'response-'.$index.'.json';
+            file_put_contents($input, json_encode([
+                'method' => $request['method'],
+                'url' => $this->url($index).$request['path'],
+                'headers' => ['Authorization' => 'Bearer '.$request['token']],
+                'body' => json_encode($request['body'], JSON_THROW_ON_ERROR),
+            ], JSON_THROW_ON_ERROR));
+            $process = proc_open([PHP_BINARY, $worker, $input, $output], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, base_path());
+            if (! is_resource($process)) {
+                throw new RuntimeException('Unable to start race HTTP worker.');
+            }
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
+            $processes[] = $process;
+            $files[] = [$input, $output];
+        }
+        foreach ($processes as $process) {
+            proc_close($process);
+        }
+
+        $responses = [];
+        foreach ($files as $index => [$input, $output]) {
+            if (! is_file($output)) {
+                throw new RuntimeException("Race HTTP worker {$index} produced no response.");
+            }
+            $raw = json_decode((string) file_get_contents($output), true, 512, JSON_THROW_ON_ERROR);
+            $raw['json'] = json_decode($raw['body'] ?? '', true);
+            $responses[$index] = $raw;
+            unlink($input);
+            unlink($output);
+        }
+
+        return $responses;
+    }
+
+    public function loginAs(string $email): string
+    {
+        $response = $this->request('POST', $this->url(0).'/api/auth/login', ['email' => $email, 'password' => 'password123']);
+        if (($response['status'] ?? 0) !== 200 || ! isset($response['json']['data']['token'])) {
+            throw new RuntimeException('Race login failed for '.$email.': '.json_encode($response));
+        }
+
+        return $response['json']['data']['token'];
+    }
+
     public function close(): void
     {
         foreach ($this->servers as $server) {

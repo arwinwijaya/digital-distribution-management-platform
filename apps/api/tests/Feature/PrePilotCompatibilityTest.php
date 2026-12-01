@@ -296,8 +296,9 @@ class PrePilotCompatibilityTest extends TestCase
         $this->withHeaders($this->adminHeaders())->putJson("/api/orders/{$order->id}/approve")->assertOk();
         $order->update(['status' => 'Delivered']);
 
-        // Partial payment
-        $this->withHeaders($this->adminHeaders())->postJson('/api/payments', [
+        // Partial payment, recorded as Finance cash (approved P1 trusted path: applied immediately)
+        $financeHeaders = ['Authorization' => 'Bearer '.$this->login(User::factory()->finance()->create(['password' => Hash::make('password123')]))];
+        $this->withHeaders($financeHeaders)->postJson('/api/payments', [
             'order_id' => $order->id,
             'amount' => 40000,
             'payment_method' => 'cash',
@@ -310,7 +311,7 @@ class PrePilotCompatibilityTest extends TestCase
         $this->assertSame('60000.00', number_format(max(0, (float) $order->total_amount - (float) $order->paid_amount), 2, '.', ''));
 
         // Overpayment rejected
-        $this->withHeaders($this->adminHeaders())->postJson('/api/payments', [
+        $this->withHeaders($financeHeaders)->postJson('/api/payments', [
             'order_id' => $order->id,
             'amount' => 70000,
             'payment_method' => 'cash',

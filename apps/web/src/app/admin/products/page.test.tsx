@@ -290,6 +290,35 @@ describe('admin products page', () => {
         expect(JSON.parse(patch[1].body)).toEqual({ barcode: null });
       });
 
+      it('lists barcodes from ONE admin request (no per-row calls) and filters by barcode status', async () => {
+        fetchMock.mockImplementation(async (url: unknown) => {
+          const u = String(url);
+          if (u.includes('/prices')) return jsonResponse(historyResponse);
+          if (u.includes('/admin/products?')) {
+            return jsonResponse(listResponse({ data: [
+              { id: 1, name: 'Kopi Kapal', sku: 'SKU-001', barcode: '0001234', price: '15000.00', stock_quantity: 40 },
+              { id: 2, name: 'Gula Pasir 1kg', sku: 'SKU-002', barcode: null, price: '19000.00', stock_quantity: 5 },
+            ] }));
+          }
+          return jsonResponse({});
+        });
+        const { default: Page } = await import('@/app/admin/products/page');
+        render(<Page />);
+        await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+        const kopiRow = screen.getByText('Kopi Kapal').closest('tr') as HTMLTableRowElement;
+        expect(within(kopiRow).getByText('0001234')).toBeInTheDocument();
+        const gulaRow = screen.getByText('Gula Pasir 1kg').closest('tr') as HTMLTableRowElement;
+        expect(gulaRow.querySelectorAll('td')[2]).toHaveTextContent('\u2014');
+
+        const listUrls = fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/products'));
+        expect(listUrls.every((u) => u.includes('/admin/products?'))).toBe(true);
+        expect(listUrls.some((u) => /\/admin\/products\/\d+/.test(u))).toBe(false);
+
+        fireEvent.change(screen.getByLabelText('Barcode'), { target: { value: 'without' } });
+        await waitFor(() => expect(String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0])).toContain('barcode_status=without'));
+      });
+
       it('locks the field and refuses to overwrite when the stored barcode cannot be loaded', async () => {
         fetchMock.mockImplementation(async (url: unknown, options?: { method?: string }) => {
           const u = String(url);
@@ -464,8 +493,8 @@ describe('admin products page', () => {
       const row = screen.getByText('Produk Tanpa Tanggal').closest('tr') as HTMLTableRowElement;
       const cells = Array.from(row.querySelectorAll('td'));
       // Columns: name, sku, category, status, price, stock, created_at, updated_at, action
-      expect(cells[6]).toHaveTextContent('\u2014');
       expect(cells[7]).toHaveTextContent('\u2014');
+      expect(cells[8]).toHaveTextContent('\u2014');
       expect(screen.queryByText('Invalid Date')).not.toBeInTheDocument();
     });
   });
@@ -563,7 +592,7 @@ describe('admin products page', () => {
       const headers = Array.from(document.querySelectorAll('thead th')).map((th) => th.textContent ?? '');
       // Sortable headers append a direction glyph; strip it for comparison.
       const labels = headers.map((h) => h.replace(/[↑↓↕]/g, '').trim());
-      expect(labels).toEqual(['Nama', 'SKU', 'Kategori', 'Status', 'Harga Jual', 'Stok (unit)', 'Dibuat', 'Diperbarui', 'Aksi']);
+      expect(labels).toEqual(['Nama', 'SKU', 'Barcode', 'Kategori', 'Status', 'Harga Jual', 'Stok (unit)', 'Dibuat', 'Diperbarui', 'Aksi']);
     });
 
     it('shows the category cell with an em dash fallback for null/empty category', async () => {
@@ -574,9 +603,9 @@ describe('admin products page', () => {
       const cellsOf = (name: string) =>
         Array.from((screen.getByText(name).closest('tr') as HTMLTableRowElement).querySelectorAll('td'));
 
-      expect(cellsOf('Kopi Kapal')[2]).toHaveTextContent('Minuman');
-      expect(cellsOf('Gula Pasir 1kg')[2]).toHaveTextContent('\u2014');
-      expect(cellsOf('Gula Pasir 1kg')[2]).not.toHaveTextContent('Minuman');
+      expect(cellsOf('Kopi Kapal')[3]).toHaveTextContent('Minuman');
+      expect(cellsOf('Gula Pasir 1kg')[3]).toHaveTextContent('\u2014');
+      expect(cellsOf('Gula Pasir 1kg')[3]).not.toHaveTextContent('Minuman');
     });
 
     it('explains the order price via a tooltip on the price column', async () => {
@@ -595,7 +624,7 @@ describe('admin products page', () => {
       await waitFor(() => expect(screen.getByText('Gula Pasir 1kg')).toBeInTheDocument());
 
       const row = screen.getByText('Gula Pasir 1kg').closest('tr') as HTMLTableRowElement;
-      const stockCell = row.querySelectorAll('td')[5];
+      const stockCell = row.querySelectorAll('td')[6];
       expect(stockCell).toHaveTextContent('0');
       expect(stockCell).toHaveTextContent('Habis');
       expect(stockCell).not.toHaveTextContent('\u2014');
@@ -608,7 +637,7 @@ describe('admin products page', () => {
 
       const statusOf = (name: string) => {
         const row = screen.getByText(name).closest('tr') as HTMLTableRowElement;
-        return row.querySelectorAll('td')[3].textContent ?? '';
+        return row.querySelectorAll('td')[4].textContent ?? '';
       };
 
       expect(statusOf('Kopi Kapal').trim()).toBe('Aktif');
@@ -1360,18 +1389,18 @@ describe('admin products page', () => {
         Array.from((screen.getByText(name).closest('tr') as HTMLTableRowElement).querySelectorAll('td'));
 
       // Identity columns: category with em dash fallback.
-      expect(cellsOf('Kopi Kapal')[2]).toHaveTextContent('Minuman');
-      expect(cellsOf('Gula Pasir 1kg')[2]).toHaveTextContent('\u2014');
+      expect(cellsOf('Kopi Kapal')[3]).toHaveTextContent('Minuman');
+      expect(cellsOf('Gula Pasir 1kg')[3]).toHaveTextContent('\u2014');
 
       // Status precedence: Nonaktif for inactive product with expired supplier.
-      expect(cellsOf('Kopi Kapal')[3].textContent?.trim()).toBe('Aktif');
-      expect(cellsOf('Gula Pasir 1kg')[3].textContent?.trim()).toBe('Nonaktif');
+      expect(cellsOf('Kopi Kapal')[4].textContent?.trim()).toBe('Aktif');
+      expect(cellsOf('Gula Pasir 1kg')[4].textContent?.trim()).toBe('Nonaktif');
 
       // Price and stock health normalization.
-      expect(cellsOf('Kopi Kapal')[5]).toHaveTextContent('40');
-      expect(cellsOf('Kopi Kapal')[5]).toHaveTextContent('Aman');
-      expect(cellsOf('Gula Pasir 1kg')[5]).toHaveTextContent('0');
-      expect(cellsOf('Gula Pasir 1kg')[5]).toHaveTextContent('Habis');
+      expect(cellsOf('Kopi Kapal')[6]).toHaveTextContent('40');
+      expect(cellsOf('Kopi Kapal')[6]).toHaveTextContent('Aman');
+      expect(cellsOf('Gula Pasir 1kg')[6]).toHaveTextContent('0');
+      expect(cellsOf('Gula Pasir 1kg')[6]).toHaveTextContent('Habis');
 
       // Summary strip consumes meta.summary + meta.total.
       const summary = screen.getByTestId('table-summary');

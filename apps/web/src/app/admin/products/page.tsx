@@ -67,6 +67,7 @@ export default function AdminProductsPage() {
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
   const [stockHealth, setStockHealth] = useState('');
+  const [barcodeStatus, setBarcodeStatus] = useState('');
   const [categories, setCategories] = useState<string[]>([]);
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
   const [newPrice, setNewPrice] = useState('');
@@ -96,10 +97,10 @@ export default function AdminProductsPage() {
   sortRef.current = sort;
   const cursorRef = useRef(cursor);
   cursorRef.current = cursor;
-  const filtersRef = useRef({ category, status, stockHealth });
-  filtersRef.current = { category, status, stockHealth };
+  const filtersRef = useRef({ category, status, stockHealth, barcodeStatus });
+  filtersRef.current = { category, status, stockHealth, barcodeStatus };
 
-  const loadProducts = useCallback(async (authToken: string, opts?: { resetCursor?: boolean; cursor?: number; sort?: ColumnSort; filters?: { category?: string; status?: string; stockHealth?: string } }) => {
+  const loadProducts = useCallback(async (authToken: string, opts?: { resetCursor?: boolean; cursor?: number; sort?: ColumnSort; filters?: { category?: string; status?: string; stockHealth?: string; barcodeStatus?: string } }) => {
     // Cancel any in-flight list request (lifecycle cleanup / race guard).
     listAbortRef.current?.abort();
     const controller = new AbortController();
@@ -114,6 +115,7 @@ export default function AdminProductsPage() {
         category: selectedFilters.category || undefined,
         status: selectedFilters.status || undefined,
         stockHealth: selectedFilters.stockHealth || undefined,
+        barcodeStatus: selectedFilters.barcodeStatus || undefined,
         limit: 15,
         cursor: nextCursor,
         sort: nextSort.column,
@@ -251,6 +253,7 @@ export default function AdminProductsPage() {
       ),
     },
     { key: 'sku', header: 'SKU', render: (p: AdminProduct) => <span className="text-sm text-gray-600">{p.sku ?? '—'}</span> },
+    { key: 'barcode', header: 'Barcode', render: (p: AdminProduct) => <span className="font-mono text-xs text-gray-600">{p.barcode ?? '—'}</span> },
     {
       key: 'category',
       header: 'Kategori',
@@ -329,11 +332,11 @@ export default function AdminProductsPage() {
       {actionSuccess && <p className="mb-3 rounded-lg border border-success-200 bg-success-50 p-3 text-sm text-success-700">{actionSuccess}</p>}
       <Card className="mb-5 p-5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input label="Cari produk" placeholder="Nama atau SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input label="Cari produk" placeholder="Nama atau SKU" title="Nama, SKU (sebagian), atau barcode (cocok persis)" value={search} onChange={(e) => setSearch(e.target.value)} />
           <Select label="Kategori" value={category} onChange={(e) => {
             const next = e.target.value === NO_CATEGORY_FILTER || categories.includes(e.target.value) ? e.target.value : '';
             setCategory(next); closeExpandedRows();
-            if (token) void loadProducts(token, { resetCursor: true, filters: { category: next, status, stockHealth } });
+            if (token) void loadProducts(token, { resetCursor: true, filters: { category: next, status, stockHealth, barcodeStatus } });
           }}>
             <option value="">Semua kategori</option>
             {categories.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -342,7 +345,7 @@ export default function AdminProductsPage() {
           <Select label="Status" value={status} onChange={(e) => {
             const next = ['active', 'inactive', 'unpurchasable'].includes(e.target.value) ? e.target.value : '';
             setStatus(next); closeExpandedRows();
-            if (token) void loadProducts(token, { resetCursor: true, filters: { category, status: next, stockHealth } });
+            if (token) void loadProducts(token, { resetCursor: true, filters: { category, status: next, stockHealth, barcodeStatus } });
           }}>
             <option value="">Semua</option>
             <option value="active">Aktif</option>
@@ -352,13 +355,24 @@ export default function AdminProductsPage() {
           <Select label="Kesehatan stok" value={stockHealth} onChange={(e) => {
             const next = ['out', 'low', 'ok'].includes(e.target.value) ? e.target.value : '';
             setStockHealth(next); closeExpandedRows();
-            if (token) void loadProducts(token, { resetCursor: true, filters: { category, status, stockHealth: next } });
+            if (token) void loadProducts(token, { resetCursor: true, filters: { category, status, stockHealth: next, barcodeStatus } });
           }}>
             <option value="">Semua</option>
             <option value="out">Habis</option>
             <option value="low">Rendah</option>
             <option value="ok">Aman</option>
           </Select>
+          {!isDummy && (
+            <Select label="Barcode" value={barcodeStatus} onChange={(e) => {
+              const next = ['with', 'without'].includes(e.target.value) ? e.target.value : '';
+              setBarcodeStatus(next); closeExpandedRows();
+              if (token) void loadProducts(token, { resetCursor: true, filters: { category, status, stockHealth, barcodeStatus: next } });
+            }}>
+              <option value="">Semua</option>
+              <option value="with">Sudah ada barcode</option>
+              <option value="without">Belum ada barcode</option>
+            </Select>
+          )}
           <div className="flex items-end"><Button onClick={() => token && loadProducts(token, { resetCursor: true })} disabled={loading} className="w-full">Cari</Button></div>
         </div>
       </Card>

@@ -145,7 +145,13 @@ class Phase9MigrationTest extends TestCase
             $this->assertTrue(Schema::hasTable($table), "Missing {$table} table");
         }
 
-        $this->assertSame(0, Artisan::call('migrate:rollback', ['--step' => 8, '--force' => true]));
+        // Roll back only the Phase 9 files. A positional `--step` would also hit the newer POS
+        // migrations, whose rollback is intentionally refused (see 2026_11_29_000001).
+        $this->assertSame(0, Artisan::call('migrate:rollback', [
+            '--path' => glob(database_path('migrations/2026_09_24_*.php')),
+            '--realpath' => true,
+            '--force' => true,
+        ]));
 
         foreach ($this->phase9Tables() as $table) {
             $this->assertFalse(Schema::hasTable($table), "{$table} was not rolled back");

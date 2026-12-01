@@ -99,8 +99,14 @@ class RbacMatrixService
             }
         }
 
-        DB::transaction(function () use ($cells): void {
+        $changes = [];
+        DB::transaction(function () use ($cells, &$changes): void {
             foreach ($cells as $cell) {
+                $previous = RoleMenuAccess::query()->where('role', $cell['role'])->where('menu_key', $cell['menu_key'])->value('level') ?? RoleMenuAccess::LEVEL_NONE;
+                if ($previous !== $cell['level']) {
+                    $changes[] = ['role' => $cell['role'], 'menu_key' => $cell['menu_key'], 'previous' => $previous, 'level' => $cell['level']];
+                }
+
                 if ($cell['level'] === RoleMenuAccess::LEVEL_NONE) {
                     // `none` is represented by the absence of a row.
                     RoleMenuAccess::query()
@@ -117,6 +123,11 @@ class RbacMatrixService
                 );
             }
         });
+
+        // After commit: one audit event per changed cell, carrying previous and new level.
+        foreach ($changes as $change) {
+            app(\App\Services\AuditLogService::class)->record('rbac.cell_changed', 'role_menu_access', $change['role'].':'.$change['menu_key'], $change, 'success', $actor->id);
+        }
     }
 
     /**

@@ -85,6 +85,7 @@ class AuthController extends Controller
         $user = User::where('email', $request->email)->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
+            app(\App\Services\AuditLogService::class)->record('auth.login_failed', 'user', $user?->id, ['email_hash' => substr(hash('sha256', strtolower((string) $request->email)), 0, 16), 'ip' => $request->ip(), 'reason' => 'invalid_credentials'], 'failure', $user?->id);
             return response()->json([
                 'status' => 'error',
                 'message' => 'Invalid credentials.',
@@ -92,6 +93,7 @@ class AuthController extends Controller
         }
 
         if (! $user->is_active) {
+            app(\App\Services\AuditLogService::class)->record('auth.login_failed', 'user', $user->id, ['ip' => $request->ip(), 'reason' => 'inactive_account'], 'failure', $user->id);
             return response()->json([
                 'status' => 'error',
                 'message' => 'Account is inactive.',
@@ -99,6 +101,7 @@ class AuthController extends Controller
         }
 
         $tokenData = $this->authService->createToken($user);
+        app(\App\Services\AuditLogService::class)->record('auth.login', 'user', $user->id, ['role' => $user->role, 'ip' => $request->ip()], 'success', $user->id);
 
         return response()->json([
             'status' => 'success',

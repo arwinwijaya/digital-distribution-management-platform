@@ -84,7 +84,7 @@ class ProductController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function serializeProduct(Product $product): array
+    protected function serializeProduct(Product $product): array
     {
         $attributes = $product->attributesToArray();
 
@@ -162,9 +162,9 @@ class ProductController extends Controller
      * the supplier-eligibility clause is skipped entirely. The `is_active`
      * filtering is not applied by this endpoint (preserving legacy behavior).
      */
-    private function applyCatalogFilters(Builder $query, Request $request): Builder
+    protected function applyCatalogFilters(Builder $query, Request $request): Builder
     {
-        $query = $query->search($request->query('search'));
+        $query = $this->applySearch($query, $request);
 
         // Admin context flag: when true, skip ONLY the supplier-eligibility clause.
         $includeUnpurchasable = $request->boolean('include_unpurchasable');
@@ -177,6 +177,12 @@ class ProductController extends Controller
         }
 
         return $query;
+    }
+
+    /** Free-text search hook; the admin list extends it (see AdminProductListController). */
+    protected function applySearch(Builder $query, Request $request): Builder
+    {
+        return $query->search($request->query('search'));
     }
 
     /**

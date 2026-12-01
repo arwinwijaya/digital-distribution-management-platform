@@ -215,6 +215,8 @@ function dummyPriceHistory(productId: number, opts?: { limit?: number; cursor?: 
 export interface AdminProduct {
   id: number;
   name: string;
+  /** Present on the admin list (`GET /admin/products`); an exact string, leading zeros kept. */
+  barcode?: string | null;
   price?: string | number;
   sku?: string;
   stock_quantity?: number;
@@ -238,6 +240,8 @@ export interface ProductFilters {
   category?: string;
   status?: ProductStatusFilter | string;
   stockHealth?: ProductStockHealthFilter | string;
+  /** `with` | `without` a barcode. */
+  barcodeStatus?: string;
   limit?: number;
   cursor?: number;
   sort?: string;
@@ -311,6 +315,7 @@ async function fetchAdminProductsReal(token: string, filters: ProductFilters): P
   if (typeof filters.category === 'string' && filters.category !== '') query.set('category', filters.category);
   if (filters.status && ['active', 'inactive', 'unpurchasable'].includes(filters.status)) query.set('status', filters.status);
   if (filters.stockHealth && ['out', 'low', 'ok'].includes(filters.stockHealth)) query.set('stock_health', filters.stockHealth);
+  if (filters.barcodeStatus && ['with', 'without'].includes(filters.barcodeStatus)) query.set('barcode_status', filters.barcodeStatus);
   query.set('limit', String(filters.limit ?? 15));
   query.set('cursor', String(filters.cursor ?? 0));
   query.set('sort', filters.sort || 'created_at');
@@ -318,7 +323,8 @@ async function fetchAdminProductsReal(token: string, filters: ProductFilters): P
   // Admin context always sends include_unpurchasable=1 to bypass supplier eligibility clause.
   query.set('include_unpurchasable', '1');
 
-  const response = await fetch(apiUrl(`/products?${query.toString()}`), { headers: authHeaders(token), signal: filters.signal });
+  // Admin list: same contract as GET /products plus barcode (one request, no per-row lookups).
+  const response = await fetch(apiUrl(`/admin/products?${query.toString()}`), { headers: authHeaders(token), signal: filters.signal });
   const data = await response.json();
   if (!response.ok) throw new Error(parseError(data, 'Daftar produk tidak dapat dimuat.'));
 

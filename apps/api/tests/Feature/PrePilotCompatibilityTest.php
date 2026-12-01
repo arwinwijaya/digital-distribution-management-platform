@@ -335,9 +335,16 @@ class PrePilotCompatibilityTest extends TestCase
         $this->withHeaders($this->authHeaders())->putJson("/api/orders/{$order->id}/approve")
             ->assertStatus(403);
 
-        // Outlet cannot list orders (admin only)
-        $this->withHeaders($this->authHeaders())->getJson('/api/orders')
-            ->assertStatus(403);
+        // Outlet may list orders, but only its own: the list is scoped to the token's outlet
+        // (4a0b381, covered by OrderQueryTest). It must never include another outlet's orders.
+        $foreign = Order::create([
+            'order_id' => 'ORD-FOREIGN-1', 'outlet_id' => \App\Models\Outlet::factory()->create()->id,
+            'status' => 'New', 'total_amount' => 1000, 'idempotency_key' => 'compat-foreign-1',
+        ]);
+        $listed = $this->withHeaders($this->authHeaders())->getJson('/api/orders')->assertOk();
+        $listedIds = array_column($listed->json('data'), 'id');
+        $this->assertContains($order->id, $listedIds);
+        $this->assertNotContains($foreign->id, $listedIds);
 
         // Admin without outlet cannot create order (StoreOrderRequest requires outlet role)
         $this->withHeaders($this->adminHeaders())->postJson('/api/orders', [

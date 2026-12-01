@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\InvoiceTemplateController;
 use App\Http\Controllers\AdminOutletController;
 use App\Http\Controllers\AdminProductController;
+use App\Http\Controllers\AdminProductListController;
 use App\Http\Controllers\AIController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AuthController;
@@ -99,6 +100,7 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/admin/audit-logs', [AuditLogController::class, 'index'])->middleware('rbac:rbac_matrix:read');
 
     // Admin product price management (F3)
+    Route::get('/admin/products', [AdminProductListController::class, 'index'])->middleware('rbac:admin_products:read');
     Route::get('/admin/products/{id}', [AdminProductController::class, 'show'])->middleware('rbac:admin_products:read');
     Route::post('/admin/products', [AdminProductController::class, 'store'])->middleware('rbac:admin_products:edit');
     Route::patch('/admin/products/{id}', [AdminProductController::class, 'update'])->middleware('rbac:admin_products:edit');

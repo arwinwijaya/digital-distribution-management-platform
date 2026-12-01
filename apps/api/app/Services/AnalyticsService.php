@@ -122,7 +122,7 @@ class AnalyticsService
             'metrics' => [
                 'orders_total' => $current['orders_total'],
                 'sales_total' => $current['sales_total'],
-                'outlets_total' => (int) Outlet::query()->where('is_active', true)->count(),
+                'outlets_total' => (int) Outlet::query()->nonTechnical()->where('is_active', true)->count(),
                 'products_total' => (int) Product::query()->where('is_active', true)->count(),
                 'payments_total' => $current['payments_total'],
                 'outstanding_total' => $current['outstanding_total'],

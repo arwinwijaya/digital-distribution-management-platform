@@ -192,6 +192,8 @@ class PosCheckoutTest extends TestCase
         $this->assertSame(1, $dashboard->json('data.metrics.orders_total'));
         $this->assertSame(1, $dashboard->json('data.metrics.outlets_total'), 'only the customer outlet is counted');
         $this->assertNotContains($seller->id, array_column($dashboard->json('data.outlet_performance'), 'outlet_id'));
+        $insight = $this->as()->getJson('/api/analytics/insight')->assertOk();
+        $this->assertSame(1, $insight->json('data.metrics.outlets_total'), 'insight must not count the technical seller either');
         $this->assertNotNull($customer->id);
     }
 }

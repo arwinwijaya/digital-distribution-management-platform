@@ -40,6 +40,7 @@ class TerritoryController extends Controller
             'name' => $request->validated('name'),
             'code' => \Illuminate\Support\Str::slug($request->validated('name')),
         ]);
+        app(\App\Services\AuditLogService::class)->record('territory.created', 'territory', $territory->id, ['name' => $territory->name, 'code' => $territory->code]);
 
         return response()->json([
             'status' => 'success',
@@ -57,10 +58,13 @@ class TerritoryController extends Controller
         }
 
         $territory = Territory::findOrFail($territoryId);
+        $previousName = $territory->name;
         $territory->update([
             'name' => $request->validated('name'),
             'code' => \Illuminate\Support\Str::slug($request->validated('name')),
         ]);
+
+        app(\App\Services\AuditLogService::class)->record('territory.updated', 'territory', $territory->id, ['previous_name' => $previousName, 'name' => $territory->name]);
 
         return response()->json([
             'status' => 'success',
@@ -79,7 +83,9 @@ class TerritoryController extends Controller
 
         $territory = Territory::findOrFail($territoryId);
         $outlet = Outlet::nonTechnical()->findOrFail($request->validated('outlet_id'));
+        $previousTerritory = $outlet->territory_id;
         $outlet->update(['territory_id' => $territory->id]);
+        app(\App\Services\AuditLogService::class)->record('territory.outlet_assigned', 'outlet', $outlet->id, ['previous_territory_id' => $previousTerritory, 'territory_id' => $territory->id]);
 
         return response()->json([
             'status' => 'success',

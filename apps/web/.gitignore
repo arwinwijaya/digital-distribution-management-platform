@@ -1,5 +1,8 @@
 # dependencies
 node_modules/
+
+# Playwright reports, screenshots, and traces from browser test runs.
+test-results/
 .pnp
 .pnp.js
 

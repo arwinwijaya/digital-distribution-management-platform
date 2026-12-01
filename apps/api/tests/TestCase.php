@@ -3,21 +3,28 @@
 namespace Tests;
 
 use Database\Seeders\RbacMatrixSeeder;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\TestDatabaseGuard;
 
 abstract class TestCase extends BaseTestCase
 {
     /**
      * Creates the application.
      *
-     * @return \Illuminate\Foundation\Application
+     * @return Application
      */
     public function createApplication()
     {
         $app = require __DIR__.'/../bootstrap/app.php';
 
-        $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+        $app->make(Kernel::class)->bootstrap();
+
+        // ENV-1: never let the suite wipe a database that is not an explicitly allowed throw-away one.
+        $default = (string) config('database.default');
+        TestDatabaseGuard::assertSafe($app->environment(), $default, (array) config("database.connections.{$default}"));
 
         return $app;
     }

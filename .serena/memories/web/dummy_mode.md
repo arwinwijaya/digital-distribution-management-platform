@@ -10,7 +10,11 @@ A deterministic in-memory dataset lets the whole UI run with ZERO network. Only 
 - Sub-modules: `rng.ts` (seeded RNG), `seed.ts` (constants incl. `JABODETABEK_TERRITORIES`), `dates.ts`, `factory.ts`, `factory-transactions.ts`, `aggregates.ts`, `mutations.ts`.
 
 ## Rules
-- Every READ path must call `withDummyRead`. WRITE paths are not guarded (mutations still hit the API).
+- DM-2 central model: in Dummy Mode `lib/admin-api.ts` (`adminGet`/`adminWrite`) is answered by `dummy/transport.ts` (inventory, stock movements, audit log, sales channels, settings, payment methods) or refused locally; unsupported reads throw the module notice, unsupported writes throw `DUMMY_WRITE_BLOCKED_MESSAGE`. Raw-`fetch` pages are stopped by `dummy/network-guard.ts` (installed in `DummyBootstrap`; refuses any URL under `API_URL` with a local 503, recorded in `blockedDummyRequests()`).
+- Shared simulation state lives in the dummy graph: `sim-store.ts` (stock via `simStockMove`, `simAudit`, `simRefreshAggregates` -> `rebuildAggregates` in `index.ts`, simulated identities `SIM_USERS`), `pos.ts` (POS checkout/receipt/history/refund/delivery; slice `pos_sim`; posts order+payment+invoice into the graph; simulated technical outlet `dummy-pos-sim`), `finance.ts` (B2B payment lifecycle with maker-checker). Ids are negative and come from `nextDummyNumericId`.
+- `coverage.ts` classifies every navigation/settings-hub module (simulated/derived/read-only/blocked); `dm2.test.ts` fails when a module is missing. Update it when adding a module.
+- Reset Simulation = `useDummyStore.getState().regenerate()`.
+- Legacy read paths may still call `withDummyRead`; new code should rely on the transport/simulator and never `fetch` directly.
 - When dummy is ON, `/auth/me` role resolution is replaced by `localStorage.ddp_role` (see Sidebar `useSidebarAuth`).
 - Toggle lives in `Topbar`; logout resets dummy state (`reset()`).
 

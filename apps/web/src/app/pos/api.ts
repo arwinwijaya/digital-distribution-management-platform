@@ -14,6 +14,8 @@ export type PosOptions = {
   can_verify_noncash?: boolean;
   /** `kasir_refund:edit`: may record a full refund of a paid POS transaction (D7/D8). */
   can_refund?: boolean;
+  /** Server-side delivery fee setting (POS-2A). `unconfigured` disables delivery; the fee is never client-supplied. */
+  delivery?: { mode: 'unconfigured' | 'free' | 'fixed'; fee: string | null };
   settings: { company_name: string; company_address: string; company_phone: string; receipt_footer: string; receipt_default_paper: 'a4' | '80' | '58' };
   seller_provisioned: boolean;
   sales_channels: { id: number; code: string; name: string; type: string }[];
@@ -33,15 +35,25 @@ export type Receipt = {
   items: { order_item_id?: number; product_id: number; name: string; quantity: number; unit_price: string; subtotal: string }[];
   /** Present once the transaction was refunded. The system records it; returning the money happens outside it. */
   refund?: PosRefundInfo | null;
+  subtotal?: string;
+  delivery_fee?: string;
+  delivery?: PosDeliveryInfo | null;
   total: string;
   amount_received: string;
   change: string;
 };
+export type PosDeliveryInfo = {
+  recipient_name: string; phone: string; address: string; notes: string | null; scheduled_for: string | null; fee: string; fee_mode: string;
+  status: 'awaiting_driver' | 'assigned' | 'in_progress' | 'delivered' | 'failed'; delivery_id: number | null;
+  driver: { id: number; name: string } | null; failure_reason: string | null; refunded?: boolean;
+  return: { recorded_at: string | null; notes: string | null; items: { order_item_id: number; name: string | null; quantity_returned: number; quantity_saleable: number }[] } | null;
+};
+export type DeliveryDetailsInput = { recipient_name: string; phone: string; address: string; notes?: string };
 export type PosRefundInfo = {
   id: number; amount: string; payment_method: string; reason: string; reference: string; refunded_at: string | null; refunded_by: string | null;
   funds_returned_outside_system: boolean; items: { name: string | null; quantity_sold: number; quantity_restocked: number }[];
 };
-export type PosHistoryRow = { id: number; order_id: string; total: string; status: string; fulfillment: string | null; created_at: string | null; refunded?: boolean };
+export type PosHistoryRow = { id: number; order_id: string; total: string; status: string; fulfillment: string | null; created_at: string | null; refunded?: boolean; delivery_status?: string | null };
 export type RefundInput = { reason: string; reference: string; idempotency_key: string; items: { order_item_id: number; quantity_restocked: number }[] };
 export type CheckoutInput = {
   items: { product_id: number; quantity: number }[];
@@ -49,7 +61,8 @@ export type CheckoutInput = {
   /** Required for non-cash: the authorized actor attests the funds were verified (D6). */
   verification_reference?: string;
   amount_received: string;
-  fulfillment: 'handover' | 'pickup';
+  fulfillment: 'handover' | 'pickup' | 'delivery';
+  delivery?: DeliveryDetailsInput;
   buyer_outlet_id?: number | null;
   sales_channel_id?: number | null;
   idempotency_key: string;

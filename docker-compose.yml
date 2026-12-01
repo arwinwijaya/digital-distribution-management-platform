@@ -60,11 +60,11 @@ services:
     env_file:
       - .env
     environment:
-      APP_ENV: production
+      APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: "false"
       LOG_LEVEL: warning
       RUN_MIGRATIONS: "1"
-      RUN_SEED: "1"
+      RUN_SEED: ${RUN_SEED:-1}
       WAIT_FOR_DB: "1"
       WARM_CACHES: "1"
       TELESCOPE_ENABLED: "false"
@@ -104,7 +104,7 @@ services:
     env_file:
       - .env
     environment:
-      APP_ENV: production
+      APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: "false"
       LOG_LEVEL: warning
       RUN_MIGRATIONS: "0"
@@ -137,7 +137,7 @@ services:
     env_file:
       - .env
     environment:
-      APP_ENV: production
+      APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: "false"
       LOG_LEVEL: warning
       RUN_MIGRATIONS: "0"

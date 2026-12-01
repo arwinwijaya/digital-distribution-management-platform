@@ -16,6 +16,7 @@
  *   ephemeral across OFF/ON (and refresh).
  */
 import { useDummyStore } from './store';
+import { recordSimPayment } from './finance';
 import type {
   DummyOrder,
   DummyOrderItem,
@@ -792,21 +793,8 @@ export function sendDummyFunnelEvent(
 
 /** Store-bound wrapper for the `POST /payments` path (payments page). */
 export function createDummyPayment(payload: DummyPaymentInput): DummyPaymentReceipt {
-  const graph = getGraph();
-  const payments = graph.payments ?? [];
-  const id = nextDummyNumericId(graph);
-  const receiptReference = `dummy-REC-${-id}`;
-  const payment: DummyPayment = {
-    id,
-    order_id: payload.order_id,
-    amount: money(payload.amount),
-    payment_method: payload.payment_method,
-    receipt_reference: receiptReference,
-    created_at: nowIso(),
-    status: 'completed',
-  };
-  setGraph({ ...graph, payments: [...payments, payment] });
-  return { receipt_reference: receiptReference };
+  // DM-2: the live lifecycle rules apply (only finance + cash is applied at once; everything else awaits verification).
+  return recordSimPayment({ order_id: payload.order_id, amount: payload.amount, payment_method: payload.payment_method });
 }
 
 // ─── Sales visits ────────────────────────────────────────────────────────────

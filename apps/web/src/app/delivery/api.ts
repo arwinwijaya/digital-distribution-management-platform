@@ -22,6 +22,8 @@ export type DeliveryPerson = { id?: number; name: string };
 
 /** One order line, with the product name resolved server-side. */
 export type DeliveryItem = {
+  /** Present in the live payload; lets a POS return reference the exact order line. */
+  order_item_id?: number;
   product_id: number;
   product_name: string | null;
   quantity: number;
@@ -32,6 +34,9 @@ export type DeliveryItem = {
 /** Order projection embedded in the delivery payload (see DeliveryController::formatOrder). */
 export type DeliveryOrder = {
   order_id: string;
+  /** `pos` for counter sales dispatched through this module; absent in dummy rows. */
+  source?: string | null;
+  pos_delivery?: import('@/app/pos/api').PosDeliveryInfo | null;
   total_amount: string;
   outlet: DeliveryOutlet | null;
   sales: DeliveryPerson | null;

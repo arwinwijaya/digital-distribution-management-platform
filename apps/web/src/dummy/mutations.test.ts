@@ -167,9 +167,12 @@ describe('write guards stop network + mutations stay ephemeral', () => {
     expect(funnel.product_id).toBe(2);
     expect(typeof funnel.event_uuid).toBe('string');
 
+    // The simulated lifecycle enforces the real rule: a payment cannot exceed the outstanding balance.
+    const open = (useDummyStore.getState().dummyEntities as unknown as { invoices: { order_id: number; balance_amount: string }[] }).invoices.find((inv) => Number(inv.balance_amount) >= 1000);
+    expect(open).toBeDefined();
     const payment = await recordPayment('test-token', {
-      order_id: 1,
-      amount: 150000,
+      order_id: open!.order_id,
+      amount: 1000,
       payment_method: 'cash',
       idempotency_key: 'guard-test-key',
     });

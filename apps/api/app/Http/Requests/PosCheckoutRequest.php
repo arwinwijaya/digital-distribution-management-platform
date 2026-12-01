@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\PaymentMethod;
 use App\Services\PosCheckoutService;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -28,13 +30,21 @@ class PosCheckoutRequest extends FormRequest
             'buyer_outlet_id' => ['nullable', 'integer', 'exists:outlets,id'],
             'sales_channel_id' => ['nullable', 'integer', 'exists:sales_channels,id'],
             'idempotency_key' => ['required', 'string', 'max:64'],
+            // POS-2: recipient details are required for delivery. A client fee is not accepted: the fee is server configuration.
+            'delivery' => ['required_if:fulfillment,delivery', 'nullable', 'array'],
+            'delivery.recipient_name' => ['required_with:delivery', 'string', 'min:2', 'max:120'],
+            'delivery.phone' => ['required_with:delivery', 'string', 'min:6', 'max:40'],
+            'delivery.address' => ['required_with:delivery', 'string', 'min:5', 'max:500'],
+            'delivery.notes' => ['nullable', 'string', 'max:500'],
+            'delivery.scheduled_for' => ['nullable', 'date', 'after:now'],
+            'delivery_fee' => ['prohibited'],
         ];
     }
 
-    public function withValidator(\Illuminate\Contracts\Validation\Validator $validator): void
+    public function withValidator(Validator $validator): void
     {
-        $validator->after(function (\Illuminate\Contracts\Validation\Validator $validator): void {
-            $method = \App\Models\PaymentMethod::where('code', $this->input('payment_method'))->first();
+        $validator->after(function (Validator $validator): void {
+            $method = PaymentMethod::where('code', $this->input('payment_method'))->first();
             if ($method && $method->type !== 'cash' && trim((string) $this->input('verification_reference')) === '') {
                 $validator->errors()->add('verification_reference', 'Referensi verifikasi wajib untuk pembayaran non-tunai.');
             }

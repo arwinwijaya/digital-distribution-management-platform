@@ -33,4 +33,4 @@ Laravel 11 JSON API. Top-level map; deeper notes in the referenced memories.
 - All else under `auth:api` + `reject.stale_jwt`; many under `deny.finance`; `admin/operations/*` under `pre_pilot`.
 - Duplicate/alias routes exist: `/orders` vs `/admin/orders`, `/finance/reminders` vs `/reminders`, payment-terms POST+PUT+GET.
 
-See `mem:api/domain` for controllers/services/models, `mem:api/auth` for auth+middleware, `mem:api/request_flow` for the end-to-end path.
+See `mem:api/pos` for POS invariants, `mem:api/domain` for controllers/services/models, `mem:api/auth` for auth+middleware, `mem:api/request_flow` for the end-to-end path.

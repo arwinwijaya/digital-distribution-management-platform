@@ -22,6 +22,8 @@ class FinancialReportingDatesTest extends TestCase
 
     private int $seq = 0;
 
+    private ?Outlet $seller = null;
+
     private function dashboard(string $start, string $end): array
     {
         $admin = User::factory()->admin()->create();
@@ -158,5 +160,68 @@ class FinancialReportingDatesTest extends TestCase
         $this->assertSame('0.00', $december['sales_total'], 'no negative sales in the refund month');
         $this->assertSame('0.00', $december['payments_total']);
         $this->assertSame(1, $this->dashboard('2026-11-01', '2026-11-30')['metrics']['orders_total']);
+    }
+
+    private function posSale(string $at, string $total, ?string $refundedAt = null): Order
+    {
+        $this->seller ??= tap(Outlet::factory()->create(), fn (Outlet $outlet) => $outlet->forceFill(['is_pos_seller' => true])->save());
+        $order = $this->order($at, $total, 'Paid', 'pos', $this->seller);
+        $payment = $this->payment($order, $total, 'completed', $at, $at, 'trusted_cash');
+        if ($refundedAt !== null) {
+            PosRefund::create([
+                'order_id' => $order->id, 'payment_id' => $payment->id, 'amount' => $total, 'payment_method' => 'bank_transfer',
+                'reason' => 'Salah barang', 'reference' => 'REF-'.$this->seq, 'idempotency_key' => 'fr-refund-'.$this->seq, 'payload_hash' => 'h',
+            ])->forceFill(['created_at' => $refundedAt])->save();
+        }
+
+        return $order;
+    }
+
+    public function test_a_sale_and_refund_on_the_same_day_leave_that_day_empty(): void
+    {
+        $this->posSale('2026-12-10 09:00:00', '60000.00', '2026-12-10 15:00:00');
+        $this->posSale('2026-12-10 10:00:00', '40000.00');
+
+        $metrics = $this->dashboard('2026-12-10', '2026-12-10')['metrics'];
+
+        $this->assertSame('40000.00', $metrics['sales_total']);
+        $this->assertSame('40000.00', $metrics['payments_total']);
+    }
+
+    public function test_a_sale_in_one_year_refunded_in_the_next_restates_only_the_original_year(): void
+    {
+        $this->posSale('2026-12-31 20:00:00', '90000.00', '2027-01-02 09:00:00');
+
+        $this->assertSame('0.00', $this->dashboard('2026-12-01', '2026-12-31')['metrics']['sales_total']);
+        $this->assertSame('0.00', $this->dashboard('2027-01-01', '2027-01-31')['metrics']['sales_total'], 'the refund month never shows a negative sale');
+        $this->assertSame('0.00', $this->dashboard('2026-12-01', '2027-01-31')['metrics']['payments_total']);
+    }
+
+    public function test_the_local_midnight_boundary_decides_the_day_of_a_sale_and_a_refund_one_second_apart(): void
+    {
+        // Timestamps are application-calendar (Asia/Jakarta) values: one second apart straddles the year.
+        $this->posSale('2026-12-31 23:59:59', '30000.00');
+        $this->posSale('2027-01-01 00:00:00', '70000.00');
+        $this->posSale('2027-01-01 00:00:01', '20000.00', '2027-01-01 00:00:02');
+
+        $this->assertSame('30000.00', $this->dashboard('2026-12-01', '2026-12-31')['metrics']['payments_total']);
+        $this->assertSame('70000.00', $this->dashboard('2027-01-01', '2027-01-31')['metrics']['payments_total']);
+    }
+
+    public function test_reported_collections_reconcile_with_the_underlying_effective_payments(): void
+    {
+        $b2b = $this->order('2026-12-05 09:00:00', '100000.00', 'Partially Paid');
+        $this->payment($b2b, '30000.00', 'completed', '2026-12-05 10:00:00', '2026-12-06 10:00:00', 'reviewer');
+        $this->payment($b2b, '20000.00', 'pending_verification', '2026-12-07 10:00:00', null);
+        $this->payment($b2b, '10000.00', 'rejected', '2026-12-07 11:00:00', null);
+        $this->posSale('2026-12-08 09:00:00', '105000.00');
+        $this->posSale('2026-12-09 09:00:00', '50000.00', '2026-12-12 09:00:00');
+
+        $reported = $this->dashboard('2026-12-01', '2026-12-31')['metrics']['payments_total'];
+        $raw = Payment::query()->where('status', 'completed')
+            ->whereNotIn('order_id', PosRefund::query()->select('order_id'))->sum('amount');
+
+        $this->assertSame(number_format((float) $raw, 2, '.', ''), $reported);
+        $this->assertSame('135000.00', $reported, '30k verified B2B + 105k POS delivery sale incl. fee; pending, rejected and refunded excluded');
     }
 }

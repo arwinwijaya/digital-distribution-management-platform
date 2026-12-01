@@ -6,7 +6,8 @@
  */
 import type { DummyGenerator, DummyEntities } from './store';
 import { setDummyGenerator } from './store';
-import { buildFullDummy } from './index';
+import { buildFullDummy, rebuildAggregates } from './index';
+import { setAggregateRebuilder } from './sim-store';
 
 /**
  * Register buildFullDummy as the DummyGenerator on the store singleton.
@@ -16,4 +17,5 @@ export function installDummy(): void {
   const generator: DummyGenerator = (today?: Date) =>
     buildFullDummy(today) as unknown as DummyEntities;
   setDummyGenerator(generator);
+  setAggregateRebuilder((graph) => rebuildAggregates(graph as never) as never);
 }

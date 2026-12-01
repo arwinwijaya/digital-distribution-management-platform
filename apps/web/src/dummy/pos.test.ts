@@ -78,11 +78,39 @@ describe('Dummy Mode POS simulation (DM-1)', () => {
     expect(() => dummyPosRefund(-12345, base)).toThrow(/tidak ditemukan/);
   });
 
-  it('is isolated: dummy orders, payments, invoices and deliveries are untouched', () => {
-    const snapshot = JSON.stringify({ o: graph().orders, p: graph().payments, i: graph().invoices, d: graph().deliveries, products: graph().products });
-    const sale = checkout('iso');
-    dummyPosRefund(sale.order_pk, { reason: 'Salah barang', reference: 'Tunai', idempotency_key: 'iso-r', items: [] });
-    expect(JSON.stringify({ o: graph().orders, p: graph().payments, i: graph().invoices, d: graph().deliveries, products: graph().products })).toBe(snapshot);
+  it('is synchronized: a sale posts an order, a paid payment and invoice, simulated stock and audit events into the shared graph', () => {
+    const orders = graph().orders.length;
+    const payments = graph().payments.length;
+    const invoices = graph().invoices.length;
+    const before = stockOf(1);
+    const sale = checkout('sync');
+
+    const g = graph() as unknown as { orders: { id: number; status: string; outlet_code: string }[]; payments: { order_id: number; status: string; amount: string }[]; invoices: { order_id: number; status: string; balance_amount: string }[]; products: { stock_quantity?: number }[]; sim_audit: { action: string }[]; sim_movements: { type: string; quantity_change: number }[] };
+    expect(g.orders).toHaveLength(orders + 1);
+    expect(g.payments).toHaveLength(payments + 1);
+    expect(g.invoices).toHaveLength(invoices + 1);
+    expect(g.orders.find((o) => o.id === sale.order_pk)).toMatchObject({ status: 'delivered', outlet_code: 'dummy-pos-sim' });
+    expect(g.payments.find((p) => p.order_id === sale.order_pk)).toMatchObject({ status: 'completed', amount: sale.total });
+    expect(g.invoices.find((i) => i.order_id === sale.order_pk)).toMatchObject({ status: 'paid', balance_amount: '0.00' });
+    expect(g.products[0].stock_quantity).toBe(before - 2);
+    expect(g.sim_movements[0]).toMatchObject({ type: 'pos_sale', quantity_change: -2 });
+    expect(g.sim_audit[0].action).toBe('pos.checkout');
+
+    dummyPosRefund(sale.order_pk, { reason: 'Salah barang', reference: 'Tunai', idempotency_key: 'sync-r', items: [{ order_item_id: sale.items[0].order_item_id as number, quantity_restocked: 1 }] });
+    const after = graph() as unknown as typeof g;
+    expect(after.orders.find((o) => o.id === sale.order_pk)?.status).toBe('cancelled');
+    expect(after.products[0].stock_quantity).toBe(before - 1);
+    expect(after.sim_movements[0]).toMatchObject({ type: 'pos_refund', quantity_change: 1 });
+    expect(after.sim_audit[0].action).toBe('pos.refund');
+  });
+
+  it('never reuses an id of the existing dummy orders, payments or invoices', () => {
+    const existing = new Set<number>([...graph().orders, ...graph().payments, ...graph().invoices].map((row) => (row as { id: number }).id));
+    const first = checkout('ids-1');
+    const second = checkout('ids-2');
+    for (const id of [first.order_pk, first.order_pk - 1, first.order_pk - 2, second.order_pk, second.order_pk - 1, second.order_pk - 2]) expect(existing.has(id)).toBe(false);
+    expect(new Set([first.order_pk, second.order_pk]).size).toBe(2);
+    expect(second.order_pk).toBeLessThan(first.order_pk - 2);
   });
 
   it('resets on demand and when Dummy Mode is toggled off and on again', () => {

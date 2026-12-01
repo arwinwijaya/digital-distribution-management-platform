@@ -68,6 +68,11 @@ class Order extends Model
     /**
      * Get the items for the order.
      */
+    public function posDelivery(): HasOne
+    {
+        return $this->hasOne(PosDeliveryDetail::class);
+    }
+
     public function posRefund(): HasOne
     {
         return $this->hasOne(PosRefund::class);
@@ -112,7 +117,7 @@ class Order extends Model
         return $this->belongsTo(User::class, 'sales_user_id');
     }
 
-    public function delivery(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function delivery(): HasOne
     {
         return $this->hasOne(Delivery::class);
     }

@@ -100,6 +100,21 @@ export type FullDummy = Omit<MasterData, 'suppliers'> &
  * Returns the strongly-typed union; the store-level assignment is validated
  * by `registerDummyGenerator` in install.ts.
  */
+/**
+ * Recompute every derived aggregate (dashboard, analytics, invoices summary, ...) from the CURRENT transaction rows of a
+ * live dummy graph, so simulated mutations flow into the read-only modules instead of leaving hardcoded totals behind.
+ * Master data is regenerated deterministically (same seed/window) and overlaid with the graph's own products/outlets.
+ */
+export function rebuildAggregates(graph: FullDummy, today?: Date): FullDummy {
+  const window: DateWindow = dummyWindow(today ?? new Date());
+  const master = buildMasterData(createSeededRng(DUMMY_SEED), window);
+  const baseTx = buildTransactions(master, window) as unknown as Record<string, unknown>;
+  const live = graph as unknown as Record<string, unknown>;
+  const tx = Object.fromEntries(Object.keys(baseTx).map((key) => [key, live[key] ?? baseTx[key]])) as unknown as Transactions;
+  const currentMaster = { ...master, products: graph.products ?? master.products, outlets: graph.outlets ?? master.outlets };
+  return { ...graph, ...buildAggregates(currentMaster, tx) };
+}
+
 export function buildFullDummy(today?: Date): FullDummy {
   const d = today ?? new Date();
   const window: DateWindow = dummyWindow(d);

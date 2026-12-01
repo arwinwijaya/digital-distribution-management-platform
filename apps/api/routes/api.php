@@ -215,7 +215,10 @@ Route::middleware('auth:api')->group(function () {
     // Delivery assignment and auditable lifecycle routes.
     Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('rbac:delivery:read');
     Route::post('/deliveries', [DeliveryController::class, 'store'])->middleware('rbac:delivery:edit');
+    Route::get('/deliveries/pos-pending', [DeliveryController::class, 'posPending'])->middleware('rbac:delivery:read');
     Route::get('/deliveries/{id}', [DeliveryController::class, 'show'])->middleware('rbac:delivery:read');
+    Route::post('/deliveries/{id}/return', [DeliveryController::class, 'recordReturn'])->middleware('rbac:delivery:edit');
+    Route::patch('/deliveries/{id}/driver', [DeliveryController::class, 'reassign'])->middleware('rbac:delivery:edit');
     Route::patch('/deliveries/{id}/status', [DeliveryController::class, 'updateStatus'])->middleware('rbac:delivery:edit');
     Route::post('/deliveries/{id}/status', [DeliveryController::class, 'updateStatus'])->middleware('rbac:delivery:edit');
     Route::put('/deliveries/{id}', [DeliveryController::class, 'updateStatus'])->middleware('rbac:delivery:edit');

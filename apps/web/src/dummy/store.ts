@@ -31,6 +31,8 @@ export interface DummyState {
   toggle: () => void;
   setRole: (role: string | null) => void;
   resetEntities: () => void;
+  /** Rebuild the deterministic simulation dataset (Reset Simulation). No-op outside Dummy Mode. */
+  regenerate: () => void;
   /** Test helper: back to a pristine, flag-cleared state. */
   reset: () => void;
 }
@@ -86,6 +88,10 @@ export const useDummyStore = create<DummyState>()((set, get) => ({
   setRole: (role) => set({ role }),
 
   resetEntities: () => set({ dummyEntities: null }),
+
+  regenerate: () => {
+    if (get().isDummy && dummyGenerator) set({ dummyEntities: dummyGenerator() });
+  },
 
   reset: () => {
     persistFlag(false);

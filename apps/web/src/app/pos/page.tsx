@@ -14,6 +14,9 @@ type Line = { product: PosProduct; quantity: number };
 
 const cents = (value: number) => `${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
 
+/** Cashier-facing labels for the delivery state (fulfilment is tracked separately from payment). */
+const DELIVERY_LABEL: Record<string, string> = { awaiting_driver: 'Menunggu driver', assigned: 'Driver ditugaskan', in_progress: 'Dalam pengiriman', delivered: 'Terkirim', failed: 'Gagal kirim' };
+
 export default function PosPage() {
   const access = useAdminAccess('kasir');
   const notice = accessNotice(access, 'Kasir / POS');
@@ -26,7 +29,11 @@ export default function PosPage() {
   const [choices, setChoices] = useState<PosProduct[]>([]);
   const [buyerId, setBuyerId] = useState('');
   const [channelId, setChannelId] = useState('');
-  const [fulfillment, setFulfillment] = useState<'handover' | 'pickup'>('handover');
+  const [fulfillment, setFulfillment] = useState<'handover' | 'pickup' | 'delivery'>('handover');
+  const [recipient, setRecipient] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
   const [received, setReceived] = useState('');
   const [method, setMethod] = useState('cash');
   const [reference, setReference] = useState('');
@@ -57,7 +64,14 @@ export default function PosPage() {
     void refreshHistory(token);
   }, [notice, access.token, refreshHistory]);
 
-  const totalCents = cartTotalCents(cart);
+  const subtotalCents = cartTotalCents(cart);
+  // POS-2A: the fee shown here is the server's setting for display only; the server recomputes and enforces it at checkout.
+  const deliverySetting = options?.delivery ?? { mode: 'unconfigured' as const, fee: null };
+  const deliveryUsable = deliverySetting.mode !== 'unconfigured';
+  const isDelivery = fulfillment === 'delivery';
+  const feeCents = isDelivery && deliveryUsable ? Math.round(Number(deliverySetting.fee ?? 0) * 100) : 0;
+  const totalCents = subtotalCents + feeCents;
+  const deliveryValid = !isDelivery || (deliveryUsable && recipient.trim().length >= 2 && phone.trim().length >= 6 && address.trim().length >= 5);
   const methods = (options?.payment_methods ?? [{ code: 'cash', name: 'Tunai', type: 'cash' as const }])
     .filter((entry) => entry.type === 'cash' || options?.can_verify_noncash);
   const nonCash = (methods.find((entry) => entry.code === method)?.type ?? 'cash') !== 'cash';
@@ -65,7 +79,7 @@ export default function PosPage() {
   const receivedCents = nonCash ? totalCents : Math.round(Number(received || 0) * 100);
   const changeCents = Math.max(0, receivedCents - totalCents);
   const writesBlocked = !options?.writes_enabled || !options?.seller_provisioned;
-  const canPay = canCheckout && !writesBlocked && cart.length > 0 && receivedCents >= totalCents && !busy && (!nonCash || reference.trim().length > 0);
+  const canPay = canCheckout && !writesBlocked && cart.length > 0 && receivedCents >= totalCents && !busy && deliveryValid && (!nonCash || reference.trim().length > 0);
 
   async function scan(event: FormEvent) {
     event.preventDefault();
@@ -95,12 +109,14 @@ export default function PosPage() {
         verification_reference: nonCash ? reference.trim() : undefined,
         amount_received: cents(receivedCents),
         fulfillment,
+        delivery: isDelivery ? { recipient_name: recipient.trim(), phone: phone.trim(), address: address.trim(), notes: deliveryNotes.trim() || undefined } : undefined,
         buyer_outlet_id: buyerId ? Number(buyerId) : null,
         sales_channel_id: channelId ? Number(channelId) : null,
         idempotency_key: attemptKey.current,
       });
       setReceipt(result);
       setCart([]); setReceived(''); setReference(''); setBuyerId('');
+      setRecipient(''); setPhone(''); setAddress(''); setDeliveryNotes(''); setFulfillment('handover');
       attemptKey.current = newIdempotencyKey();
       await refreshHistory(access.token);
     } catch (e) {
@@ -177,10 +193,18 @@ export default function PosPage() {
               <Select label="Sales channel" value={channelId} onChange={(e) => setChannelId(e.target.value)} disabled={!canCheckout}>
                 {options?.sales_channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
-              <Select label="Fulfillment" value={fulfillment} onChange={(e) => setFulfillment(e.target.value as 'handover' | 'pickup')} disabled={!canCheckout}>
+              <Select label="Fulfillment" value={fulfillment} onChange={(e) => setFulfillment(e.target.value as 'handover' | 'pickup' | 'delivery')} disabled={!canCheckout} data-testid="pos-fulfillment">
                 <option value="handover">Serah terima langsung di kasir</option>
                 <option value="pickup">Diambil pelanggan</option>
+                <option value="delivery" disabled={!deliveryUsable}>Dikirim ke alamat{deliveryUsable ? '' : ' (biaya belum dikonfigurasi)'}</option>
               </Select>
+              {isDelivery && <div className="space-y-2 rounded-lg border border-gray-200 p-3" data-testid="pos-delivery-form">
+                <Input label="Nama penerima (wajib)" maxLength={120} value={recipient} onChange={(e) => setRecipient(e.target.value)} data-testid="pos-delivery-recipient" />
+                <Input label="No. telepon (wajib)" maxLength={40} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="pos-delivery-phone" />
+                <Textarea label="Alamat pengiriman (wajib)" rows={2} maxLength={500} value={address} onChange={(e) => setAddress(e.target.value)} data-testid="pos-delivery-address" />
+                <Input label="Catatan pengiriman" maxLength={500} value={deliveryNotes} onChange={(e) => setDeliveryNotes(e.target.value)} />
+                <p className="text-xs text-gray-500">Pengiriman dibayar di muka (tidak ada bayar di tempat). Driver ditugaskan oleh admin setelah transaksi.</p>
+              </div>}
               <Select label="Metode pembayaran" value={method} onChange={(e) => { setMethod(e.target.value); setReference(''); }} disabled={!canCheckout} data-testid="pos-method">
                 {methods.map((entry) => <option key={entry.code} value={entry.code}>{entry.name}</option>)}
               </Select>
@@ -188,8 +212,9 @@ export default function PosPage() {
                 <Input label="Referensi verifikasi (wajib)" maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="No. referensi bank / QRIS" data-testid="pos-reference" />
                 <p className="text-xs text-gray-500" data-testid="pos-verify-note">Dengan memproses, Anda menyatakan dana sudah diterima dan diverifikasi sebesar total. Tidak ada transaksi yang dibuat sebelum itu.</p>
               </>}
-              <p className="text-xs text-gray-500">Pengiriman belum didukung di POS (hanya serah terima langsung atau diambil).</p>
-              <div className="flex justify-between text-base font-semibold"><span>Total</span><span>{rupiah(totalCents / 100)}</span></div>
+              <div className="flex justify-between text-sm"><span>Subtotal produk</span><span data-testid="pos-subtotal">{rupiah(subtotalCents / 100)}</span></div>
+              {isDelivery && <div className="flex justify-between text-sm"><span>Biaya pengiriman{deliverySetting.mode === 'free' ? ' (gratis)' : ''}</span><span data-testid="pos-delivery-fee">{rupiah(feeCents / 100)}</span></div>}
+              <div className="flex justify-between text-base font-semibold"><span>Total</span><span data-testid="pos-total">{rupiah(totalCents / 100)}</span></div>
               <Input label="Uang diterima (Rp)" inputMode="decimal" value={nonCash ? cents(totalCents) : received} onChange={(e) => setReceived(e.target.value.replace(/[^0-9.]/g, ''))} disabled={!canCheckout || nonCash} />
               <div className="flex justify-between text-sm"><span>Kembalian</span><span data-testid="pos-change">{rupiah(changeCents / 100)}</span></div>
               <Button className="w-full" disabled={!canPay} onClick={() => void pay()}>{busy ? 'Memproses...' : 'Bayar & cetak struk'}</Button>
@@ -221,7 +246,7 @@ export default function PosPage() {
               { key: 'order', header: 'Pesanan', render: (row) => row.order_id },
               { key: 'time', header: 'Waktu', render: (row) => row.created_at ? new Date(row.created_at).toLocaleString('id-ID') : '—' },
               { key: 'total', header: 'Total', className: 'text-right', render: (row) => rupiah(row.total) },
-              { key: 'status', header: 'Status', render: (row) => row.refunded ? <Badge variant="gray">Direfund</Badge> : row.status },
+              { key: 'status', header: 'Status', render: (row) => row.refunded ? <Badge variant="gray">Direfund</Badge> : <span>{row.status}{row.delivery_status ? <span className="ml-1 text-xs text-gray-500" data-testid={`pos-delivery-status-${row.id}`}>· {DELIVERY_LABEL[row.delivery_status] ?? row.delivery_status}</span> : null}</span> },
               { key: 'view', header: '', render: (row) => (
                 <span className="flex gap-1.5">
                   <Button size="sm" variant="secondary" onClick={() => access.token && void loadReceipt(access.token, row.id).then(setReceipt).catch((e) => setError(e instanceof Error ? e.message : 'Struk tidak dapat dimuat.'))}>Struk</Button>
@@ -269,10 +294,20 @@ function ReceiptView({ receipt, settings, paper, onPaper, onClose }: { receipt: 
           </div>
         ))}
         <hr className="my-2 border-dashed" />
+        {receipt.delivery && <>
+          <div className="flex justify-between"><span>Subtotal</span><span>{rupiah(receipt.subtotal)}</span></div>
+          <div className="flex justify-between"><span>Biaya kirim</span><span>{rupiah(receipt.delivery_fee)}</span></div>
+        </>}
         <div className="flex justify-between font-bold"><span>TOTAL</span><span>{rupiah(receipt.total)}</span></div>
         <div className="flex justify-between"><span>{receipt.payment_method === 'cash' ? 'Tunai' : receipt.payment_method.replace('_', ' ')}</span><span>{rupiah(receipt.amount_received)}</span></div>
         {receipt.verification_reference && <div className="flex justify-between"><span>Ref</span><span>{receipt.verification_reference}</span></div>}
         {receipt.payment_method === 'cash' && <div className="flex justify-between"><span>Kembali</span><span>{rupiah(receipt.change)}</span></div>}
+        {receipt.delivery && <div className="mt-1 border-t border-dashed pt-1" data-testid="receipt-delivery">
+          <div className="font-bold">PENGIRIMAN</div>
+          <div>{receipt.delivery.recipient_name} · {receipt.delivery.phone}</div>
+          <div>{receipt.delivery.address}</div>
+          <div>Status kirim: {DELIVERY_LABEL[receipt.delivery.status] ?? receipt.delivery.status}</div>
+        </div>}
         <p className="mt-2 text-center">Status: {receipt.refund ? 'DIREFUND PENUH' : receipt.invoice_status === 'paid' ? 'LUNAS' : receipt.invoice_status}</p>
         {receipt.refund && <div className="mt-1 border-t border-dashed pt-1" data-testid="receipt-refund">
           <div className="flex justify-between font-bold"><span>REFUND</span><span>{rupiah(receipt.refund.amount)}</span></div>
@@ -302,7 +337,9 @@ function RefundDialog({ receipt, onClose, onConfirm }: { receipt: Receipt | null
   useEffect(() => { setReason(''); setReference(''); setReturned({}); setError(''); key.current = newIdempotencyKey(); }, [receipt?.order_pk]);
   if (!receipt) return null;
 
-  const quantity = (id: number, sold: number) => Math.min(sold, Math.max(0, Math.floor(Number(returned[id] ?? 0)) || 0));
+  // After a failed delivery the confirmed saleable units are the default and the ceiling (the server enforces the same cap).
+  const confirmed = (id: number | undefined) => receipt?.delivery?.status === 'failed' ? (receipt.delivery.return?.items.find((entry) => entry.order_item_id === id)?.quantity_saleable ?? 0) : null;
+  const quantity = (id: number, sold: number) => Math.min(confirmed(id) ?? sold, sold, Math.max(0, Math.floor(Number(returned[id] ?? confirmed(id) ?? 0)) || 0));
   const valid = reason.trim().length >= 5 && reference.trim().length >= 1;
 
   async function submit() {
@@ -334,7 +371,7 @@ function RefundDialog({ receipt, onClose, onConfirm }: { receipt: Receipt | null
               <tr key={item.order_item_id ?? item.product_id}>
                 <td className="py-1">{item.name}</td>
                 <td>{item.quantity}</td>
-                <td><input type="number" min={0} max={item.quantity} aria-label={`Kembali layak jual ${item.name}`} className="w-20 rounded border border-gray-200 px-2 py-1" value={returned[item.order_item_id ?? 0] ?? '0'} onChange={(e) => setReturned((current) => ({ ...current, [item.order_item_id ?? 0]: e.target.value }))} /></td>
+                <td><input type="number" min={0} max={item.quantity} aria-label={`Kembali layak jual ${item.name}`} className="w-20 rounded border border-gray-200 px-2 py-1" value={returned[item.order_item_id ?? 0] ?? String(confirmed(item.order_item_id) ?? 0)} onChange={(e) => setReturned((current) => ({ ...current, [item.order_item_id ?? 0]: e.target.value }))} /></td>
               </tr>
             ))}
           </tbody>

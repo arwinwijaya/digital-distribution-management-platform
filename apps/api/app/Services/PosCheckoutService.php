@@ -10,6 +10,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Outlet;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
+use App\Models\PosDeliveryDetail;
 use App\Models\PosRefund;
 use App\Models\Product;
 use App\Models\RoleMenuAccess;
@@ -32,7 +33,7 @@ use RuntimeException;
  */
 class PosCheckoutService
 {
-    public const FULFILLMENT = ['handover', 'pickup'];
+    public const FULFILLMENT = ['handover', 'pickup', 'delivery'];
 
     public function __construct(
         private readonly StockLedgerService $ledger,
@@ -53,7 +54,7 @@ class PosCheckoutService
         if ($nonCash) {
             $this->assertCanVerify($cashier, $method->code, $reference);
         }
-        $fingerprint = hash('sha256', json_encode([$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null, $method->code, $reference]));
+        $fingerprint = hash('sha256', json_encode([$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null, $method->code, $reference, $data['delivery'] ?? null]));
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
             try {
@@ -125,6 +126,15 @@ class PosCheckoutService
             $lines[] = [$product, $quantity, $unitCents];
         }
 
+        // POS-2A: the fee is server-side configuration only (never a client value), frozen on the order below.
+        $subtotalCents = $totalCents;
+        $deliveryFeeCents = 0;
+        $feeMode = null;
+        if ($data['fulfillment'] === 'delivery') {
+            ['mode' => $feeMode, 'cents' => $deliveryFeeCents] = app(SettingsService::class)->posDeliveryFee();
+            $totalCents += $deliveryFeeCents;
+        }
+
         $receivedCents = $this->toCents($data['amount_received']);
         if ($method->type !== 'cash') {
             // D6: the verified amount must equal the authoritative server total. No change, no partial.
@@ -159,6 +169,15 @@ class PosCheckoutService
             'pos_buyer_outlet_id' => $buyer?->id,
             'fulfillment_method' => $data['fulfillment'],
         ])->save();
+
+        if ($data['fulfillment'] === 'delivery') {
+            $delivery = $data['delivery'];
+            PosDeliveryDetail::create([
+                'order_id' => $order->id, 'recipient_name' => trim($delivery['recipient_name']), 'phone' => trim($delivery['phone']),
+                'address' => trim($delivery['address']), 'notes' => isset($delivery['notes']) ? trim((string) $delivery['notes']) ?: null : null,
+                'scheduled_for' => $delivery['scheduled_for'] ?? null, 'delivery_fee' => $this->fromCents($deliveryFeeCents), 'fee_mode' => $feeMode,
+            ]);
+        }
 
         foreach ($lines as [$product, $quantity, $unitCents]) {
             OrderItem::create([
@@ -209,6 +228,7 @@ class PosCheckoutService
             'order_id' => $order->order_id, 'invoice_number' => $invoice->invoice_number, 'total' => $total,
             'items' => count($lines), 'fulfillment' => $data['fulfillment'], 'channel' => $channel->code,
             'payment_method' => $method->code, 'verification_reference' => $reference,
+            'delivery_fee' => $this->fromCents($deliveryFeeCents), 'subtotal' => $this->fromCents($subtotalCents),
         ], 'success', $cashier->id);
 
         return ['receipt' => $this->receipt($order, $this->fromCents($receivedCents)), 'created' => true];
@@ -224,6 +244,7 @@ class PosCheckoutService
         $total = (string) $order->total_amount;
         $payment = Payment::where('order_id', $order->id)->first();
         $received ??= $total;
+        $detail = PosDeliveryDetail::where('order_id', $order->id)->first();
 
         return [
             'order_id' => $order->order_id,
@@ -241,6 +262,9 @@ class PosCheckoutService
                 'order_item_id' => $item->id, 'product_id' => $item->product_id, 'name' => $item->product_name_snapshot,
                 'quantity' => $item->quantity, 'unit_price' => (string) $item->unit_price, 'subtotal' => (string) $item->subtotal,
             ])->values()->all(),
+            'subtotal' => $this->fromCents($order->items->sum(fn (OrderItem $item) => $this->toCents($item->subtotal))),
+            'delivery_fee' => $detail ? (string) $detail->delivery_fee : '0.00',
+            'delivery' => $this->deliverySummary($order, $detail),
             'total' => $total,
             'amount_received' => $received,
             'change' => $this->fromCents(max(0, $this->toCents($received) - $this->toCents($total))),
@@ -284,6 +308,12 @@ class PosCheckoutService
         }
 
         return $buyer;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function deliverySummary(Order $order, ?PosDeliveryDetail $detail): ?array
+    {
+        return $detail ? app(PosDeliveryService::class)->summary($order, $detail) : null;
     }
 
     /** @return array<string, mixed>|null */

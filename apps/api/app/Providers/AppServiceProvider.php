@@ -11,7 +11,9 @@ use App\Services\Recommendation\RecommendationModelAdapter;
 use App\Services\Recommendation\RecommendationModelAdapterResolver;
 use App\Services\RecommendationService;
 use App\Services\WhatsAppHttpClient;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Telescope\TelescopeApplicationServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,9 +25,9 @@ class AppServiceProvider extends ServiceProvider
         // Telescope is a dev-only dependency (require-dev). Register its provider
         // only when the package is actually installed and Telescope is enabled,
         // so production images built with `composer install --no-dev` boot cleanly.
-        if (class_exists(\Laravel\Telescope\TelescopeApplicationServiceProvider::class)
+        if (class_exists(TelescopeApplicationServiceProvider::class)
             && env('TELESCOPE_ENABLED', true)) {
-            $this->app->register(\App\Providers\TelescopeServiceProvider::class);
+            $this->app->register(TelescopeServiceProvider::class);
         }
 
         $this->app->singleton(AuthService::class, function ($app) {
@@ -58,6 +60,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // ENV-1: migrate:fresh, db:wipe and friends are refused wherever APP_ENV=production (including a stack that is
+        // production-labelled but used for development), so an operational database cannot be reset by accident.
+        DB::prohibitDestructiveCommands($this->app->isProduction());
     }
 }

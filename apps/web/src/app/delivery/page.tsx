@@ -10,6 +10,7 @@ import { useDummyStore } from '@/dummy/store';
 import { updateDummyDelivery } from '@/dummy/mutations';
 import { Button, Card, EmptyState, Input, Modal, PageHeader, Select, StatusBadge } from '@/components/ui';
 import PodCapture from '@/components/delivery/PodCapture';
+import PosDeliveryPanel from '@/components/delivery/PosDeliveryPanel';
 import { formatDateTime } from '@/lib/admin-table';
 import { formatRupiah } from '@/lib/format';
 
@@ -144,6 +145,8 @@ export default function DeliveryPage() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Pengiriman" description="Cari, saring, dan perbarui status pengiriman beserta bukti serah terima." />
+
+      <PosDeliveryPanel token={token} />
 
       <Card className="mb-5 p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">

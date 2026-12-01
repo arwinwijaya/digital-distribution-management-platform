@@ -93,10 +93,16 @@ class PosRefundService
         }
 
         $items = OrderItem::query()->where('order_id', $order->id)->orderBy('id')->get()->keyBy('id');
+        // POS delivery: a failed delivery restocks only what was confirmed returned and saleable; goods out block the refund.
+        $cap = app(PosDeliveryService::class)->restockCap($order);
         foreach ($restock as $itemId => $quantity) {
             $line = $items->get($itemId);
             if (! $line) {
                 throw ValidationException::withMessages(['items' => "Item {$itemId} bukan bagian dari transaksi ini."]);
+            }
+            if ($cap !== null && $quantity > ($cap[$itemId] ?? 0)) {
+                $allowed = $cap[$itemId] ?? 0;
+                throw ValidationException::withMessages(['items' => "Jumlah kembali untuk {$line->product_name_snapshot} melebihi yang dikonfirmasi kembali dan layak jual dari pengiriman gagal ({$allowed})."]);
             }
             if ($quantity > (int) $line->quantity) {
                 throw ValidationException::withMessages(['items' => "Jumlah kembali untuk {$line->product_name_snapshot} melebihi jumlah terjual ({$line->quantity})."]);

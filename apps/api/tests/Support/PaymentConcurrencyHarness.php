@@ -2,11 +2,17 @@
 
 namespace Tests\Support;
 
+use App\Models\Delivery;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\Outlet;
+use App\Models\Payment;
+use App\Models\PosDeliveryDetail;
+use App\Models\Product;
 use App\Models\User;
+use Database\Seeders\RbacMatrixSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +26,7 @@ final class PaymentConcurrencyHarness
     public const CONNECTION = 'payment_race';
 
     private ?string $database = null;
+
     private ?PaymentConcurrencyHttp $http = null;
 
     /** @var array<string, mixed> */
@@ -49,7 +56,7 @@ final class PaymentConcurrencyHarness
         Artisan::call('migrate:fresh', ['--database' => self::CONNECTION, '--force' => true]);
         // Routes are RBAC-gated; a fresh race database has an empty matrix, so every request would 403
         // before reaching the race. Seed the default matrix like TestCase does.
-        Artisan::call('db:seed', ['--class' => \Database\Seeders\RbacMatrixSeeder::class, '--database' => self::CONNECTION, '--force' => true]);
+        Artisan::call('db:seed', ['--class' => RbacMatrixSeeder::class, '--database' => self::CONNECTION, '--force' => true]);
         $this->http = new PaymentConcurrencyHttp($this->connection, $this->database);
     }
 
@@ -139,7 +146,7 @@ final class PaymentConcurrencyHarness
     /**
      * A paid POS sale (3 x 30,000) with its item and completed cash payment, plus an admin holding kasir_refund.
      *
-     * @return array{order: Order, item: \App\Models\OrderItem, product: \App\Models\Product, users: array<string, User>}
+     * @return array{order: Order, item: OrderItem, product: Product, users: array<string, User>}
      */
     public function createPosSaleFixture(): array
     {
@@ -153,29 +160,49 @@ final class PaymentConcurrencyHarness
         $this->save($seller);
         DB::connection(self::CONNECTION)->table('outlets')->where('id', $seller->id)->update(['is_pos_seller' => true]);
         DB::connection(self::CONNECTION)->table('pos_seller_outlets')->insert(['outlet_id' => $seller->id, 'created_at' => now(), 'updated_at' => now()]);
-        $product = \App\Models\Product::factory()->make(['stock_quantity' => 7, 'price' => 30000]);
+        $product = Product::factory()->make(['stock_quantity' => 7, 'price' => 30000]);
         $this->save($product);
         $order = new Order(['order_id' => 'ORD-RACE-POS', 'outlet_id' => $seller->id, 'status' => 'Paid', 'total_amount' => 90000, 'paid_amount' => 90000, 'idempotency_key' => 'race-pos-order']);
         $this->save($order);
         DB::connection(self::CONNECTION)->table('orders')->where('id', $order->id)->update(['source' => 'pos']);
-        $item = new \App\Models\OrderItem(['order_id' => $order->id, 'product_id' => $product->id, 'product_name_snapshot' => 'Race item', 'quantity' => 3, 'unit_price' => 30000, 'subtotal' => 90000]);
+        $item = new OrderItem(['order_id' => $order->id, 'product_id' => $product->id, 'product_name_snapshot' => 'Race item', 'quantity' => 3, 'unit_price' => 30000, 'subtotal' => 90000]);
         $this->save($item);
-        $this->save(new \App\Models\Payment(['order_id' => $order->id, 'outlet_id' => $seller->id, 'amount' => 90000, 'payment_method' => 'cash', 'status' => 'completed', 'idempotency_key' => 'race-pos-pay']));
+        $this->save(new Payment(['order_id' => $order->id, 'outlet_id' => $seller->id, 'amount' => 90000, 'payment_method' => 'cash', 'status' => 'completed', 'idempotency_key' => 'race-pos-pay']));
 
         return ['order' => $order, 'item' => $item, 'product' => $product, 'users' => $users];
     }
 
-    /** Insert a payment row in the given lifecycle state, then keep order/invoice consistent with it. */
-    public function insertPayment(Order $order, string $key, string $amount, string $status, ?User $recordedBy): \App\Models\Payment
+    /**
+     * A paid POS delivery sale (see createPosSaleFixture) with its delivery details and an assigned delivery.
+     *
+     * @return array{order: Order, item: OrderItem, product: Product, users: array<string, User>, delivery: Delivery}
+     */
+    public function createPosDeliveryFixture(): array
     {
-        $payment = new \App\Models\Payment([
+        $fixture = $this->createPosSaleFixture();
+        DB::connection(self::CONNECTION)->table('orders')->where('id', $fixture['order']->id)->update(['fulfillment_method' => 'delivery']);
+        $this->save(new PosDeliveryDetail(['order_id' => $fixture['order']->id, 'recipient_name' => 'Ibu Sari', 'phone' => '081234567', 'address' => 'Jl. Melati 5', 'delivery_fee' => 0, 'fee_mode' => 'free']));
+        $driver = User::factory()->make(['email' => 'pr-driver@example.test', 'password' => Hash::make('password123'), 'role' => 'driver']);
+        $this->save($driver);
+        $fixture['users']['driver'] = $driver;
+        $delivery = new Delivery(['order_id' => $fixture['order']->id, 'driver_id' => $driver->id, 'assigned_by_id' => $fixture['users']['refund_a']->id, 'status' => 'assigned', 'assigned_at' => now()]);
+        $this->save($delivery);
+        $fixture['delivery'] = $delivery;
+
+        return $fixture;
+    }
+
+    /** Insert a payment row in the given lifecycle state, then keep order/invoice consistent with it. */
+    public function insertPayment(Order $order, string $key, string $amount, string $status, ?User $recordedBy): Payment
+    {
+        $payment = new Payment([
             'order_id' => $order->id, 'outlet_id' => $order->outlet_id, 'amount' => $amount, 'payment_method' => 'bank_transfer',
             'status' => $status, 'idempotency_key' => $key, 'recorded_by' => $recordedBy?->id,
             'verification_source' => $status === 'completed' ? 'reviewer' : null,
         ]);
         $this->save($payment);
         if ($status === 'completed') {
-            $paid = (float) \App\Models\Payment::on(self::CONNECTION)->where('order_id', $order->id)->where('status', 'completed')->sum('amount');
+            $paid = (float) Payment::on(self::CONNECTION)->where('order_id', $order->id)->where('status', 'completed')->sum('amount');
             DB::connection(self::CONNECTION)->table('orders')->where('id', $order->id)->update(['paid_amount' => $paid, 'status' => 'Partially Paid']);
             DB::connection(self::CONNECTION)->table('invoices')->where('order_id', $order->id)->update(['paid_amount' => $paid, 'balance_amount' => 100000 - $paid, 'status' => Invoice::PARTIALLY_PAID]);
         }
@@ -248,6 +275,7 @@ final class PaymentConcurrencyHarness
     {
         $model->setConnection(self::CONNECTION);
         $model->save();
+
         return $model;
     }
 

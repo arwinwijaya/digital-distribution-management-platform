@@ -7,6 +7,7 @@ import { apiUrl, authHeaders } from '@/lib/api';
 import { adminWrite } from '@/lib/admin-api';
 import { withDummyRead } from '@/dummy/guards';
 import { useDummyStore } from '@/dummy/store';
+import { rejectSimPayment, reverseSimPayment, verifySimPayment, type SimPayment } from '@/dummy/finance';
 import { compareRows, paginate } from '@/lib/admin-table';
 import type { FullDummy } from '@/dummy';
 
@@ -58,6 +59,15 @@ function money(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }
 
+function lifecycleOf(p: SimPayment): Partial<Payment> {
+  if (p.status === 'pending') return {};
+  return {
+    status: p.status, recorded_by: p.recorded_by ?? null, verification_source: p.verification_source ?? null, verified_by: p.verified_by ?? null,
+    verified_at: p.verified_at ?? null, verification_reference: p.verification_reference ?? null, rejected_by: p.rejected_by ?? null,
+    rejection_reason: p.rejection_reason ?? null, reversal: p.reversal ?? null,
+  };
+}
+
 function buildDummyPaymentsList(
   dummy: FullDummy,
   page: number,
@@ -70,6 +80,8 @@ function buildDummyPaymentsList(
     payment_method: p.payment_method,
     receipt_reference: p.receipt_reference,
     created_at: p.created_at,
+    // Lifecycle fields exist only on rows touched by the simulated workflow; factory rows read as legacy "applied".
+    ...lifecycleOf(p as SimPayment),
   }));
 
   // Newest first — mirrors the backend `orderByDesc('created_at')->orderByDesc('id')`.
@@ -186,15 +198,16 @@ export async function loadPaymentsList(
 }
 
 // ── B2B payment lifecycle actions (dedicated permissions + maker-checker enforced by the API) ──
-// Each call throws before any network request while Dummy Mode is on (`adminWrite` asserts it).
+// Dummy Mode runs the same lifecycle rules in-memory (dummy/finance.ts); no request is ever sent.
+const isDummyMode = () => useDummyStore.getState().isDummy;
 export const verifyPayment = async (token: string, id: number, reference?: string): Promise<Payment> =>
-  (await adminWrite<Payment>(token, 'POST', `/payments/${id}/verify`, reference ? { verification_reference: reference } : {})).data;
+  isDummyMode() ? (verifySimPayment(id, reference) as unknown as Payment) : (await adminWrite<Payment>(token, 'POST', `/payments/${id}/verify`, reference ? { verification_reference: reference } : {})).data;
 
 export const rejectPayment = async (token: string, id: number, reason: string): Promise<Payment> =>
-  (await adminWrite<Payment>(token, 'POST', `/payments/${id}/reject`, { reason })).data;
+  isDummyMode() ? (rejectSimPayment(id, reason) as unknown as Payment) : (await adminWrite<Payment>(token, 'POST', `/payments/${id}/reject`, { reason })).data;
 
 export const reversePayment = async (token: string, id: number, reason: string, idempotencyKey: string): Promise<Payment> =>
-  (await adminWrite<Payment>(token, 'POST', `/payments/${id}/reverse`, { reason, idempotency_key: idempotencyKey })).data;
+  isDummyMode() ? (reverseSimPayment(id, reason) as unknown as Payment) : (await adminWrite<Payment>(token, 'POST', `/payments/${id}/reverse`, { reason, idempotency_key: idempotencyKey })).data;
 
 /** Label and badge colour for a payment's lifecycle state (never conflate pending with verified). */
 export function paymentStatusView(payment: Pick<Payment, 'status' | 'verification_source'>): { label: string; variant: 'blue' | 'yellow' | 'green' | 'red' | 'gray' } {

@@ -131,6 +131,7 @@ class UserRoleController extends Controller
     public function assignRole(AssignRoleRequest $request, int $userId): JsonResponse
     {
         $user = $this->roles->assign($request->user(), $userId, $request->validated('role'));
+        app(\App\Services\AuditLogService::class)->record('user.role_assigned', 'user', $user->id, ['role' => $user->role]);
 
         return response()->json([
             'status' => 'success',

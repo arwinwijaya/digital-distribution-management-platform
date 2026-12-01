@@ -9,6 +9,8 @@ import {
 } from './api';
 import { useRbacStore } from '@/store/useRbacStore';
 import { useDummyRefresh } from '@/dummy/guards';
+import { useDummyStore } from '@/dummy/store';
+import BarcodeLabel from '@/components/BarcodeLabel';
 import { Button, Badge, Card, EmptyState, Input, PageHeader, Table, TableSummary, TablePagination, TableDensityToggle, Select, Modal } from '@/components/ui';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { toggleSort, formatDateTime, type ColumnSort } from '@/lib/admin-table';
@@ -23,7 +25,7 @@ import {
 } from './product-clarity';
 import ProductRowDetail, { PRICE_TOOLTIP, ProductRowPriceAction, ProductRowTrigger } from './ProductRowDetail';
 import { type PriceHistoryFetchParams } from './PriceHistoryPanel';
-import { fetchPriceHistory } from './api';
+import { fetchPriceHistory, loadAdminProductBarcode } from './api';
 
 /** Badge colour per derived display status (single badge, explicit precedence). */
 const STATUS_BADGE_VARIANT: Record<DisplayStatus, 'green' | 'yellow' | 'gray'> = {
@@ -46,6 +48,11 @@ export default function AdminProductsPage() {
   const [formProduct, setFormProduct] = useState<AdminProduct | null>(null);
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const isDummy = useDummyStore((state) => state.isDummy);
+  const [barcode, setBarcode] = useState('');
+  const [originalBarcode, setOriginalBarcode] = useState<string | null>(null);
+  // 'ready' = the stored barcode is known, so a diff against it is safe to send.
+  const [barcodeState, setBarcodeState] = useState<'ready' | 'loading' | 'error'>('ready');
   const [formSaving, setFormSaving] = useState(false);
   const [deletingProduct, setDeletingProduct] = useState<AdminProduct | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -151,10 +158,17 @@ export default function AdminProductsPage() {
   }
 
   function openCreate() {
-    setFormProduct(null); setForm(EMPTY_FORM); setFormError(null); setActionError(null); setActionSuccess(null); setFormOpen(true);
+    setFormProduct(null); setForm(EMPTY_FORM); setBarcode(''); setOriginalBarcode(null); setBarcodeState('ready'); setFormError(null); setActionError(null); setActionSuccess(null); setFormOpen(true);
   }
   function openEditProduct(product: AdminProduct) {
     setFormProduct(product); setForm(formFromProduct(product)); setFormError(null); setActionError(null); setActionSuccess(null); setFormOpen(true);
+    setBarcode(''); setOriginalBarcode(null);
+    if (token && !isDummy) {
+      setBarcodeState('loading');
+      loadAdminProductBarcode(token, product.id)
+        .then((stored) => { setBarcode(stored ?? ''); setOriginalBarcode(stored); setBarcodeState('ready'); })
+        .catch(() => setBarcodeState('error'));
+    } else setBarcodeState('ready');
   }
   function closeForm() {
     if (formSaving) return;
@@ -183,9 +197,11 @@ export default function AdminProductsPage() {
         if (category !== (formProduct.category || null)) changes.category = category;
         if (description !== (formProduct.description || null)) changes.description = description;
         if (form.is_active !== original.is_active) changes.is_active = form.is_active;
+        if (!isDummy && barcodeState === 'ready' && (barcode.trim() || null) !== originalBarcode) changes.barcode = barcode.trim() || null;
         if (Object.keys(changes).length > 0) await updateProductDetails(token, formProduct.id, changes);
       } else {
         const input: ProductFormInput = { name, sku, price, stock_quantity: stock, category, description, is_active: form.is_active };
+        if (!isDummy && barcode.trim()) input.barcode = barcode.trim();
         await createProduct(token, input);
       }
       setFormOpen(false); setFormProduct(null);
@@ -429,6 +445,11 @@ export default function AdminProductsPage() {
           {formError && <p role="alert" className="rounded-lg border border-danger-200 bg-danger-50 p-2 text-sm text-danger-700">{formError}</p>}
           <Input id="product-form-name" label="Nama produk" maxLength={255} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
           <Input id="product-form-sku" label="SKU" maxLength={255} value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
+          {!isDummy && <>
+            <Input id="product-form-barcode" label="Barcode (opsional)" maxLength={64} inputMode="text" value={barcodeState === 'loading' ? '' : barcode} placeholder={barcodeState === 'loading' ? 'Memuat barcode...' : 'Scan atau ketik; angka nol di depan dipertahankan'} disabled={barcodeState !== 'ready'} onChange={(e) => setBarcode(e.target.value)} />
+            {barcodeState === 'error' && <p role="alert" className="text-xs text-danger-600">Barcode tersimpan tidak dapat dimuat; bidang dikunci agar tidak menimpa data. Tutup dan buka kembali.</p>}
+            {barcodeState === 'ready' && <BarcodeLabel value={barcode} name={form.name.trim() || undefined} sku={form.sku.trim() || undefined} />}
+          </>}
           <div className="grid gap-3 sm:grid-cols-2">
             {!formProduct && <Input id="product-form-price" label="Harga awal (Rp)" type="number" min="0" step="100" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />}
             <Input id="product-form-stock" label="Stok" type="number" min="0" step="1" value={form.stock_quantity} onChange={(e) => setForm((f) => ({ ...f, stock_quantity: e.target.value }))} />

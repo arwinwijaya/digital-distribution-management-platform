@@ -40,6 +40,14 @@ class AdminProductController extends Controller
         ]);
     }
 
+    /** Full admin view of one product, including the POS barcode hidden from general payloads. */
+    public function show(Request $request, int $id): JsonResponse
+    {
+        $this->authorization->assertAdminOrOwner($request->user());
+
+        return response()->json(['status' => 'success', 'data' => $this->formatFull(Product::findOrFail($id))]);
+    }
+
     /** Create a product (admin/platform_owner only). */
     public function store(StoreProductRequest $request): JsonResponse
     {
@@ -66,6 +74,7 @@ class AdminProductController extends Controller
         $this->authorization->assertAdminOrOwner($request->user());
 
         $product = $this->priceService->deactivate($id);
+        app(\App\Services\AuditLogService::class)->record('product.deactivated', 'product', $product->id, ['sku' => $product->sku]);
 
         return response()->json(['status' => 'success', 'data' => $this->formatFull($product)]);
     }

@@ -36,7 +36,7 @@ class InvoiceService
         $termDays = $order->outlet?->effectivePaymentTermDays() ?? self::DEFAULT_TERM_DAYS;
         $total = $order->total_amount;
 
-        return Invoice::create([
+        $invoice = Invoice::create([
             'order_id' => $order->id,
             'outlet_id' => $order->outlet_id,
             'invoice_number' => 'INV-'.$issueDate->format('Ymd').'-'.$order->id,
@@ -47,6 +47,9 @@ class InvoiceService
             'balance_amount' => $total,
             'status' => Invoice::UNPAID,
         ]);
+        app(\App\Services\AuditLogService::class)->record('invoice.created', 'invoice', $invoice->id, ['invoice_number' => $invoice->invoice_number, 'order_id' => $order->id, 'total' => (string) $total]);
+
+        return $invoice;
     }
 
     /**

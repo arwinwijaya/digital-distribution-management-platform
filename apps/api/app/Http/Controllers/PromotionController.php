@@ -124,6 +124,7 @@ class PromotionController extends Controller
 
         $user  = $request->user();
         $promo = $this->promotionService->create($request->validated(), (int) $user->id);
+        app(\App\Services\AuditLogService::class)->record('promotion.created', 'promotion', $promo->id, ['name' => $promo->name ?? null]);
 
         return response()->json([
             'status' => 'success',
@@ -137,6 +138,7 @@ class PromotionController extends Controller
 
         $promo = Promotion::findOrFail($id);
         $updated = $this->promotionService->update($promo, $request->validated());
+        app(\App\Services\AuditLogService::class)->record('promotion.updated', 'promotion', $promo->id, array_intersect_key($request->validated(), array_flip(['name', 'is_active', 'starts_at', 'ends_at'])));
 
         return response()->json([
             'status' => 'success',
@@ -150,6 +152,7 @@ class PromotionController extends Controller
 
         $promo = Promotion::findOrFail($id);
         $this->promotionService->delete($promo);
+        app(\App\Services\AuditLogService::class)->record('promotion.deleted', 'promotion', $id);
 
         return response()->json([
             'status'  => 'success',

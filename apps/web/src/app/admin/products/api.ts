@@ -370,6 +370,8 @@ export interface ProductFormInput {
   category: string | null;
   description: string | null;
   is_active: boolean;
+  /** POS barcode, stored as an exact string (leading zeros kept). Omitted = unchanged/none. */
+  barcode?: string | null;
 }
 
 /** Metadata-only edit: price is never sent (use updateProductPrice). Only changed keys are sent. */
@@ -389,6 +391,15 @@ async function writeProduct(token: string, path: string, method: 'POST' | 'PATCH
     throw new Error(first ?? parseError(data, fallback));
   }
   return (data.data ?? data) as AdminProduct;
+}
+
+/** POS barcode lives only on the admin payload (hidden from `GET /products`). Dummy products have none. */
+export async function loadAdminProductBarcode(token: string, productId: number): Promise<string | null> {
+  if (useDummyStore.getState().isDummy) return null;
+  const response = await fetch(apiUrl(`/admin/products/${productId}`), { headers: authHeaders(token) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(parseError(data, 'Barcode produk tidak dapat dimuat.'));
+  return (data as { data?: { barcode?: string | null } }).data?.barcode ?? null;
 }
 
 export async function createProduct(token: string, input: ProductFormInput): Promise<AdminProduct> {

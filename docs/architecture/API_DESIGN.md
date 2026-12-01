@@ -18,6 +18,7 @@
 | Health / provider | `GET /health`, `POST /whatsapp/webhook` | Health public; webhook verifies HMAC in controller |
 | POS read | `GET /pos/lookup` | JWT + `rbac:kasir:edit`; lookup only, no write route |
 | POS | `GET /pos/options`, `GET /pos/transactions`, `GET /pos/transactions/{id}/receipt`, `POST /pos/checkout` | JWT + `rbac:kasir` (options/checkout `edit`, history/receipt `read`); checkout also `pos.writes` (503 `pos_writes_disabled` when off). Cash only; body `items[]`, `payment_method=cash`, `amount_received`, `fulfillment` (`handover`/`pickup`), optional `buyer_outlet_id`/`sales_channel_id`, required `idempotency_key`. 201 new / 200 replay |
+| Product (admin) | `GET /admin/products/{id}` | JWT + `rbac:admin_products:read`; full product incl. `barcode` (hidden from `GET /products`) |
 | Sales channels | `GET/POST /admin/sales-channels`, `PATCH/DELETE /admin/sales-channels/{id}` | JWT + `rbac:admin_products` (read/edit); DELETE deactivates when referenced by orders |
 | Inventory | `GET /admin/inventory`, `GET/POST /admin/stock-movements` | JWT + `rbac:admin_products`; POST body `product_id`, `type` (`stock_in`/`stock_out`/`adjustment`), `quantity`, `reason`, `idempotency_key`; 422 if balance would go negative |
 | Settings | `GET/PATCH /admin/settings` | JWT + `rbac:kasir_settings` (read/edit); whitelisted keys `company_name`, `company_address`, `company_phone`, `receipt_footer`, `receipt_default_paper` (`a4`/`80`/`58`); also returned in `GET /pos/options` as `settings` |

@@ -73,6 +73,8 @@ class DriverRosterController extends Controller
             'is_available' => $request->boolean('is_available', true),
         ]);
 
+        app(\App\Services\AuditLogService::class)->record('driver_roster.created', 'driver_profile', $profile->id, ['user_id' => $profile->user_id]);
+
         return response()->json([
             'status' => 'success',
             'data' => $profile->load(self::RELATIONS),
@@ -83,6 +85,7 @@ class DriverRosterController extends Controller
     {
         $profile = DriverProfile::findOrFail($id);
         $profile->update($request->validated());
+        app(\App\Services\AuditLogService::class)->record('driver_roster.updated', 'driver_profile', $profile->id, array_intersect_key($request->validated(), array_flip(['is_available', 'vehicle_type', 'service_territory_id'])));
 
         return response()->json([
             'status' => 'success',
@@ -97,6 +100,7 @@ class DriverRosterController extends Controller
     {
         $profile = DriverProfile::findOrFail($id);
         $profile->delete();
+        app(\App\Services\AuditLogService::class)->record('driver_roster.deleted', 'driver_profile', $id);
 
         return response()->json(['status' => 'success', 'data' => null]);
     }

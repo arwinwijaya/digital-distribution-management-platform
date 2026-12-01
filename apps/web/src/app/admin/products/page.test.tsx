@@ -241,6 +241,72 @@ describe('admin products page', () => {
       expect(screen.getByLabelText('SKU')).toBeInTheDocument();
     });
 
+    describe('barcode management', () => {
+      const withStoredBarcode = (barcode: string | null) => {
+        fetchMock.mockImplementation(async (url: unknown, options?: { method?: string }) => {
+          const u = String(url);
+          const method = options?.method;
+          if (!method && u.endsWith('/admin/products/1')) return jsonResponse({ status: 'success', data: { id: 1, name: 'Kopi Kapal', sku: 'SKU-001', barcode } });
+          if (method === 'POST') return jsonResponse({ status: 'success', data: { id: 3, name: 'Teh', sku: 'T', price: '1.00' } });
+          if (method === 'PATCH') return jsonResponse({ status: 'success', data: { id: 1, name: 'Kopi Kapal', price: '15000.00' } });
+          if (u.includes('/prices')) return jsonResponse(historyResponse);
+          if (u.includes('/products')) return jsonResponse(productsResponse);
+          return jsonResponse({});
+        });
+      };
+
+      it('creates a product with a barcode kept as an exact string and previews the label', async () => {
+        withStoredBarcode(null);
+        const { default: Page } = await import('@/app/admin/products/page');
+        render(<Page />);
+        await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Tambah produk' }));
+        fireEvent.change(screen.getByLabelText('Nama produk'), { target: { value: 'Teh' } });
+        fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'T-1' } });
+        fireEvent.change(screen.getByLabelText('Harga awal (Rp)'), { target: { value: '1000' } });
+        fireEvent.change(screen.getByLabelText('Barcode (opsional)'), { target: { value: ' 0001234 ' } });
+        expect(screen.getByRole('img', { name: 'Barcode 0001234' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
+
+        await waitFor(() => expect(screen.getByText('Produk ditambahkan.')).toBeInTheDocument());
+        const post = fetchMock.mock.calls.find((c) => (c[1] as { method?: string } | undefined)?.method === 'POST');
+        expect(JSON.parse((post as [unknown, { body: string }])[1].body).barcode).toBe('0001234');
+      });
+
+      it('loads the stored barcode on edit and sends only a changed value (clear sends null)', async () => {
+        withStoredBarcode('000999');
+        const { default: Page } = await import('@/app/admin/products/page');
+        render(<Page />);
+        await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Edit produk Kopi Kapal' }));
+        await waitFor(() => expect(screen.getByLabelText('Barcode (opsional)')).toHaveValue('000999'));
+        fireEvent.change(screen.getByLabelText('Barcode (opsional)'), { target: { value: '' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan produk' }));
+
+        await waitFor(() => expect(screen.getByText('Produk diperbarui.')).toBeInTheDocument());
+        const patch = fetchMock.mock.calls.find((c) => (c[1] as { method?: string } | undefined)?.method === 'PATCH') as [unknown, { body: string }];
+        expect(JSON.parse(patch[1].body)).toEqual({ barcode: null });
+      });
+
+      it('locks the field and refuses to overwrite when the stored barcode cannot be loaded', async () => {
+        fetchMock.mockImplementation(async (url: unknown, options?: { method?: string }) => {
+          const u = String(url);
+          if (!options?.method && u.endsWith('/admin/products/1')) return { ok: false, status: 500, json: async () => ({ message: 'boom' }) } as Response;
+          if (u.includes('/prices')) return jsonResponse(historyResponse);
+          return jsonResponse(productsResponse);
+        });
+        const { default: Page } = await import('@/app/admin/products/page');
+        render(<Page />);
+        await waitFor(() => expect(screen.getByText('Kopi Kapal')).toBeInTheDocument());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Edit produk Kopi Kapal' }));
+        expect(await screen.findByText(/Barcode tersimpan tidak dapat dimuat/)).toBeInTheDocument();
+        expect(screen.getByLabelText('Barcode (opsional)')).toBeDisabled();
+      });
+    });
+
     it('edits product details via PATCH /details and reloads the list', async () => {
       const { default: Page } = await import('@/app/admin/products/page');
       render(<Page />);

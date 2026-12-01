@@ -37,6 +37,7 @@ class CreditLimitController extends Controller
             ['outlet_id' => $outlet->id],
             ['limit_amount' => $request->validated('limit_amount')],
         );
+        app(\App\Services\AuditLogService::class)->record('credit_limit.updated', 'outlet', $outlet->id, ['limit_amount' => (string) $limit->limit_amount]);
 
         return response()->json([
             'status' => 'success',

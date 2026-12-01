@@ -65,6 +65,8 @@ class SettingsPaymentMethodsTest extends TestCase
             'fulfillment' => 'handover', 'idempotency_key' => 'pm-1',
         ])->assertUnprocessable()->assertJsonValidationErrors('payment_method');
         $this->assertSame(3, $product->fresh()->stock_quantity);
+        $this->as()->postJson('/api/payments', ['order_id' => 1, 'amount' => '1.00', 'payment_method' => 'cash', 'idempotency_key' => 'pm-2'])
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_method');
 
         foreach (['outlet', 'sales', 'finance'] as $role) {
             $this->as($role)->postJson('/api/admin/payment-methods', ['code' => 'zz', 'name' => 'z', 'type' => 'other'])->assertForbidden();

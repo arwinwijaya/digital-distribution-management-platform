@@ -4,6 +4,7 @@ export type PosProduct = { id: number; name: string; sku: string; barcode: strin
 export type LookupResult = { match: string; product: PosProduct | null; choices: PosProduct[]; total: number; truncated: boolean };
 export type PosOptions = {
   writes_enabled: boolean;
+  settings: { company_name: string; company_address: string; company_phone: string; receipt_footer: string; receipt_default_paper: 'a4' | '80' | '58' };
   seller_provisioned: boolean;
   sales_channels: { id: number; code: string; name: string; type: string }[];
   outlets: { id: number; name: string }[];

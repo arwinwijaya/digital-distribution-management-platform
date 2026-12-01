@@ -46,6 +46,7 @@ export default function PosPage() {
     loadPosOptions(token)
       .then((loaded) => {
         setOptions(loaded);
+        setPaper(loaded.settings?.receipt_default_paper ?? '80');
         setChannelId((current) => current || String(loaded.sales_channels.find((c) => c.code === 'POS-PUSAT')?.id ?? loaded.sales_channels[0]?.id ?? ''));
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Opsi POS tidak dapat dimuat.'));
@@ -179,7 +180,7 @@ export default function PosPage() {
           </div>
         </div>
 
-        {receipt && <ReceiptView receipt={receipt} paper={paper} onPaper={setPaper} onClose={() => { setReceipt(null); scanRef.current?.focus(); }} />}
+        {receipt && <ReceiptView receipt={receipt} settings={options?.settings} paper={paper} onPaper={setPaper} onClose={() => { setReceipt(null); scanRef.current?.focus(); }} />}
 
         <Card className="mt-8 p-4">
           <h2 className="mb-3 text-sm font-semibold text-gray-900">Riwayat transaksi POS</h2>
@@ -201,7 +202,7 @@ export default function PosPage() {
   );
 }
 
-function ReceiptView({ receipt, paper, onPaper, onClose }: { receipt: Receipt; paper: 'a4' | '80' | '58'; onPaper: (p: 'a4' | '80' | '58') => void; onClose: () => void }) {
+function ReceiptView({ receipt, settings, paper, onPaper, onClose }: { receipt: Receipt; settings?: PosOptions['settings']; paper: 'a4' | '80' | '58'; onPaper: (p: 'a4' | '80' | '58') => void; onClose: () => void }) {
   const width = paper === 'a4' ? '190mm' : paper === '80' ? '72mm' : '50mm';
   return (
     <Card className="mt-6 p-4" >
@@ -217,7 +218,9 @@ function ReceiptView({ receipt, paper, onPaper, onClose }: { receipt: Receipt; p
         <Button size="sm" variant="ghost" onClick={onClose}>Tutup</Button>
       </div>
       <div id="pos-receipt" style={{ width }} className="mx-auto bg-white p-3 font-mono text-[12px] leading-snug text-gray-900">
-        <p className="text-center font-bold">DIGITAL DISTRIBUTION</p>
+        <p className="text-center font-bold">{(settings?.company_name ?? 'Digital Distribution').toUpperCase()}</p>
+        {settings?.company_address && <p className="text-center">{settings.company_address}</p>}
+        {settings?.company_phone && <p className="text-center">{settings.company_phone}</p>}
         <p className="text-center">{receipt.invoice_number ?? receipt.order_id}</p>
         <p className="text-center">{receipt.paid_at ? new Date(receipt.paid_at).toLocaleString('id-ID') : ''}</p>
         <hr className="my-2 border-dashed" />
@@ -236,7 +239,7 @@ function ReceiptView({ receipt, paper, onPaper, onClose }: { receipt: Receipt; p
         <div className="flex justify-between"><span>Tunai</span><span>{rupiah(receipt.amount_received)}</span></div>
         <div className="flex justify-between"><span>Kembali</span><span>{rupiah(receipt.change)}</span></div>
         <p className="mt-2 text-center">Status: {receipt.invoice_status === 'paid' ? 'LUNAS' : receipt.invoice_status}</p>
-        <p className="text-center">Terima kasih</p>
+        <p className="text-center">{settings?.receipt_footer ?? 'Terima kasih'}</p>
       </div>
     </Card>
   );

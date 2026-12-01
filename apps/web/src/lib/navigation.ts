@@ -51,7 +51,7 @@ export const SETTINGS_HUB_LINKS = [
   { key: 'ai_experiments', href: '/admin/ai-experiments', label: 'Eksperimen AI' },
 ] as const;
 
-const SETTINGS_KEYS = SETTINGS_HUB_LINKS.map(({ key }) => key);
+const SETTINGS_KEYS = [...SETTINGS_HUB_LINKS.map(({ key }) => key), 'kasir_settings'];
 
 const item = (
   id: string,

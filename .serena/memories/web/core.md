@@ -30,4 +30,4 @@ Public: `/` (landing), `/outlets` (registration). App: `/dashboard`, `/orders`, 
 - Charts: `src/components/Charts.tsx`; maps: `src/components/data-intelligence/GeoMap.tsx` (leaflet).
 
 See `mem:web/dummy_mode` for the offline dataset system.
-- Admin modules (POS `/pos`, `/inventory`, `/audit-logs`, SalesChannelManager) share `src/lib/admin-api.ts` (`adminGet`/`adminWrite` + `newIdempotencyKey`, never call `crypto.randomUUID` directly) and `useAdminAccess` + `accessNotice` (dummy mode = no network, writes blocked via `assertRealWriteAllowed`). They reuse RBAC keys `kasir`, `admin_products`, `rbac_matrix` (no new menu keys).
+- Admin modules (POS `/pos`, `/inventory`, `/audit-logs`, SalesChannelManager) share `src/lib/admin-api.ts` (`adminGet`/`adminWrite` + `newIdempotencyKey`, never call `crypto.randomUUID` directly) and `useAdminAccess` + `accessNotice` (dummy mode = no network, writes blocked via `assertRealWriteAllowed`). They reuse RBAC keys `kasir`, `admin_products`, `rbac_matrix`, and `kasir_settings` for Pengaturan panels (`SettingsPanels`) — no new menu keys.

@@ -251,6 +251,18 @@ Limitations (explicit): modules marked read-only or blocked have no write simula
 ### Reporting definitions (FIN-2)
 Gross sales (`sales_total`) are original order totals in the order's period (a POS delivery sale includes its fee). Refunds: a POS refund restates the original sale period (the sale and its collection leave that period; the refund month never shows a negative sale) and the refund event keeps its own timestamp in `pos_refunds`. Collections (`payments_total`) are effective payments by `COALESCE(verified_at, created_at)` in the Asia/Jakarta calendar day; pending and rejected payments are excluded; a B2B reversal is an adjustment in its own period. Outstanding receivables and credit exposure are current positions (effective payments against invoices), not period activity. These are intentionally different policies (B2B bookkeeping correction vs POS counter-sale restatement); the unresolved accounting-policy question, whether POS refunds should instead be reported as negative sales in the refund period, is left to the business and not changed here. Reconciliation is covered by `FinancialReportingDatesTest` (same-day, month, year, local-midnight, multiple payments, reconciliation with raw effective payments).
 
+### Automated verification (2026-12-03, executed)
+| Suite | Command | Result |
+|---|---|---|
+| PHP, SQLite | `php artisan test` | 979 passed, 20 skipped (PostgreSQL-only concurrency tests skip on SQLite), 0 failed |
+| PHP, PostgreSQL Unit+Feature | `phpunit -c phpunit.pgsql.xml --testsuite Unit,Feature` | 972 tests, 0 failures |
+| PHP, PostgreSQL Concurrency | `phpunit -c phpunit.pgsql.xml --testsuite Concurrency` | 24 tests, 0 failures (refund vs delivery start, duplicate completion included) |
+| Web | `npx jest` | 118 suites, 949 tests passed (plus 1 suite / 1 test added afterwards for the reset control) |
+| Type check | `npm run lint` (`tsc --noEmit`) | clean |
+| Pint | `vendor/bin/pint <changed PHP files>` | applied |
+| Docker | `docker compose build api queue-worker scheduler web` (production `next build` inside the image), recreate, restart nginx | built; health 200; migrations `2026_12_02_000005` and `2026_12_03_000001` applied at startup; operational row counts unchanged |
+Not executed: a browser E2E run (no Playwright suite exists in the repository); the end-to-end workflows were executed as API-level feature tests on isolated databases (`EndToEndWorkflowTest`) and the UI flows as component tests. Physical hardware: not executed.
+
 ### UAT package
 `docs/UAT.md` (test cases per module and role, preconditions, exit criteria). All cases are Not Executed; business sign-off is separate.
 

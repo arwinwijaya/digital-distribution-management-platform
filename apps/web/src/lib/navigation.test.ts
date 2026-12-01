@@ -1,43 +1,97 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADMIN_NAVIGATION, NAVIGATION_GROUPS } from './navigation';
+import {
+  ADMIN_NAVIGATION, LEGACY_REDIRECTS, NAVIGATION_GROUPS, SETTINGS_HUB_LINKS,
+  isNavigationItemActive, isNavigationItemVisible, visibleNavigation,
+} from './navigation';
+import { getDummyMatrix } from '@/dummy/rbac';
 
-describe('administrator navigation contract', () => {
-  it('preserves the exact approved group, item, and ordering contract', () => {
-    expect(NAVIGATION_GROUPS.map(({ label }) => label)).toEqual([
-      'OVERVIEW', 'MASTER DATA', 'TRANSAKSI', 'DISTRIBUSI', 'OPERASIONAL', 'SYSTEM',
+const pageExists = (href: string) => existsSync(join(process.cwd(), `src/app${href}/page.tsx`));
+
+describe('navigation contract (approved: 6 groups, 15 items)', () => {
+  it('preserves the exact approved group, item, and ordering', () => {
+    expect(NAVIGATION_GROUPS.map(({ id, label }) => [id, label])).toEqual([
+      ['overview', 'OVERVIEW'], ['master_data', 'MASTER DATA'], ['transactions', 'TRANSAKSI'],
+      ['distribution', 'DISTRIBUSI'], ['operations', 'OPERASIONAL'], ['system', 'SYSTEM'],
     ]);
-    expect(NAVIGATION_GROUPS.map(({ items }) => items.map(({ label }) => label))).toEqual([
-      ['Dasbor'],
-      ['Produk', 'Sales Channel', 'Outlet / Customer'],
-      ['Kasir / POS', 'Pesanan', 'Invoice', 'Pembayaran'],
-      ['Persediaan', 'Pengiriman'],
-      ['Sales', 'Worktree', 'Operasi Lapangan'],
-      ['Pengaturan', 'Audit Log'],
+    expect(NAVIGATION_GROUPS.map(({ items }) => items.map(({ id, label }) => [id, label]))).toEqual([
+      [['dashboard', 'Dasbor']],
+      [['products', 'Produk'], ['sales_channel', 'Sales Channel'], ['customers', 'Outlet / Customer']],
+      [['kasir', 'Kasir / POS'], ['orders', 'Pesanan'], ['invoices', 'Invoice'], ['payments', 'Pembayaran']],
+      [['inventory', 'Persediaan'], ['delivery', 'Pengiriman']],
+      [['sales', 'Sales'], ['worktree', 'Worktree'], ['field_ops', 'Operasi Lapangan']],
+      [['settings', 'Pengaturan'], ['audit_logs', 'Audit Log']],
     ]);
     expect(ADMIN_NAVIGATION).toHaveLength(15);
     expect(new Set(ADMIN_NAVIGATION.map(({ id }) => id)).size).toBe(15);
+    expect(new Set(ADMIN_NAVIGATION.map(({ label }) => label)).size).toBe(15);
   });
 
-  it('registers every canonical destination without claiming incomplete modules work', () => {
-    for (const item of ADMIN_NAVIGATION) {
-      expect(item.href).toMatch(/^\//);
-      expect(existsSync(join(process.cwd(), `src/app${item.href}/page.tsx`))).toBe(true);
+  it('never shows Marketplace, plain Outlet or Cashier as separate entries', () => {
+    const labels = ADMIN_NAVIGATION.map(({ label }) => label);
+    expect(labels).not.toContain('Marketplace');
+    expect(labels).not.toContain('Outlet');
+    expect(labels).not.toContain('Cashier');
+  });
+
+  it('registers a page for every destination (canonical and admin)', () => {
+    for (const entry of ADMIN_NAVIGATION) {
+      expect(entry.href).toMatch(/^\//);
+      expect(pageExists(entry.href)).toBe(true);
+      if (entry.adminHref) expect(pageExists(entry.adminHref)).toBe(true);
     }
-    expect(ADMIN_NAVIGATION.filter(({ availability }) => availability === 'unavailable').map(({ label }) => label)).toEqual([
-      'Sales Channel', 'Kasir / POS', 'Persediaan', 'Pengaturan', 'Audit Log',
-    ]);
+    for (const link of SETTINGS_HUB_LINKS) expect(pageExists(link.href)).toBe(true);
   });
 
-  it('preserves Marketplace as a legacy route and does not label its page a sales channel', () => {
-    const salesChannel = ADMIN_NAVIGATION.find(({ id }) => id === 'sales_channel');
-    expect(salesChannel).toMatchObject({ href: '/sales-channels', availability: 'unavailable', legacyHref: '/marketplace' });
-    expect(existsSync(join(process.cwd(), 'src/app/marketplace/page.tsx'))).toBe(true);
+  it('marks blocked modules unavailable (not fully operational)', () => {
+    expect(ADMIN_NAVIGATION.filter(({ availability }) => availability === 'unavailable').map(({ id }) => id))
+      .toEqual(['kasir', 'inventory', 'audit_logs']);
   });
 
-  it('uses accessible SVG icon identifiers instead of decorative emoji', () => {
-    for (const item of ADMIN_NAVIGATION) {
-      expect(item.icon).toMatch(/^[a-z_]+$/);
+  it('keeps legacy routes as redirects mirrored in next.config.js', () => {
+    const config = readFileSync(join(process.cwd(), 'next.config.js'), 'utf8');
+    for (const { source, destination } of LEGACY_REDIRECTS) {
+      expect(pageExists(destination)).toBe(true);
+      expect(config).toContain(`source: '${source}', destination: '${destination}'`);
+      expect(pageExists(source)).toBe(false);
     }
+  });
+
+  it('uses SVG icon identifiers, not emoji', () => {
+    for (const entry of ADMIN_NAVIGATION) expect(entry.icon).toMatch(/^[a-z_]+$/);
+  });
+
+  it('shows all 6 groups / 15 items to admin and platform_owner', () => {
+    for (const role of ['admin', 'platform_owner']) {
+      const groups = visibleNavigation(getDummyMatrix(role), role);
+      expect(groups.map(({ label }) => label)).toHaveLength(6);
+      expect(groups.flatMap(({ items }) => items)).toHaveLength(15);
+    }
+  });
+
+  it('does not grant restricted roles blocked modules or admin tools', () => {
+    for (const role of ['outlet', 'sales', 'driver', 'finance', 'supplier']) {
+      const ids = visibleNavigation(getDummyMatrix(role), role).flatMap(({ items }) => items.map(({ id }) => id));
+      expect(ids).not.toEqual(expect.arrayContaining(['kasir']));
+      expect(ids).not.toContain('inventory');
+      expect(ids).not.toContain('audit_logs');
+    }
+    const outlet = visibleNavigation(getDummyMatrix('outlet'), 'outlet').flatMap(({ items }) => items.map(({ id }) => id));
+    expect(outlet).not.toContain('settings');
+  });
+
+  it('hides everything without access', () => {
+    expect(visibleNavigation(null, null)).toEqual([]);
+    const products = ADMIN_NAVIGATION.find(({ id }) => id === 'products')!;
+    expect(isNavigationItemVisible(products, { products: 'none' }, 'admin')).toBe(false);
+  });
+
+  it('highlights the parent for nested and legacy paths', () => {
+    const channel = ADMIN_NAVIGATION.find(({ id }) => id === 'sales_channel')!;
+    const customers = ADMIN_NAVIGATION.find(({ id }) => id === 'customers')!;
+    expect(isNavigationItemActive(channel, '/sales-channels/42')).toBe(true);
+    expect(isNavigationItemActive(channel, '/marketplace')).toBe(true);
+    expect(isNavigationItemActive(customers, '/admin/outlets/3')).toBe(true);
+    expect(isNavigationItemActive(customers, '/orders')).toBe(false);
   });
 });

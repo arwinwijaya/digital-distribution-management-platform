@@ -1,10 +1,9 @@
 /**
- * Sidebar.test.tsx — matrix-driven menu visibility.
+ * Sidebar.test.tsx — rendering of the approved navigation contract
+ * (src/lib/navigation.ts) with matrix-driven visibility.
  *
- * The Sidebar no longer uses hardcoded `finance`/`adminOnly` flags: visibility
- * comes from `useRbacStore.levelFor(item.key) !== 'none'`, hydrated from
- * `GET /auth/me` (`data.rbac`) or the dummy matrix. This file guards the admin
- * menus, the Outlet adminHref routing, Worktree, and the Analitik gate.
+ * Visibility comes from `useRbacStore` (hydrated from `GET /auth/me` `data.rbac`
+ * or the dummy matrix). The group/item contract itself lives in navigation.test.ts.
  */
 import React from 'react';
 import '@testing-library/jest-dom';
@@ -24,22 +23,9 @@ jest.mock('next/link', () => {
   });
 });
 
-/** The `/admin/*` management menus that must be visible to admin only. */
-const ADMIN_MENUS = [
-  'Approval Pesanan',
-  'Harga Produk',
-  'Kelola pengguna',
-  'Kelola promosi',
-  'Performa sales',
-  'Roster Driver',
-];
-
 let originalFetch: typeof fetch | undefined;
 
-/**
- * Mock `/auth/me` to return BOTH the role and the full rbac map — visibility is
- * now derived from the matrix, so a role-only response would hide every menu.
- */
+/** Mock `/auth/me` to return BOTH the role and the full rbac map. */
 function mockRole(role: string | null): void {
   originalFetch = (globalThis as unknown as { fetch?: typeof fetch }).fetch;
   (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(async () =>
@@ -69,168 +55,98 @@ async function renderSidebar(): Promise<void> {
   render(<Sidebar />);
 }
 
-describe('Sidebar admin menu visibility', () => {
-  it('shows all five admin management menus for admin', async () => {
-    mockRole('admin');
-    await renderSidebar();
+const GROUPS = ['OVERVIEW', 'MASTER DATA', 'TRANSAKSI', 'DISTRIBUSI', 'OPERASIONAL', 'SYSTEM'];
+const ITEMS = [
+  'Dasbor', 'Produk', 'Sales Channel', 'Outlet / Customer', 'Kasir / POS', 'Pesanan', 'Invoice',
+  'Pembayaran', 'Persediaan', 'Pengiriman', 'Sales', 'Worktree', 'Operasi Lapangan', 'Pengaturan', 'Audit Log',
+];
+const hrefFor = (label: string) => screen.getByText(label).closest('a')?.getAttribute('href');
+const texts = (selector: string) =>
+  Array.from(document.querySelectorAll(selector)).map((node) => node.textContent?.replace('Belum aktif', '').trim());
+// Emoji / pictograph ranges (arrows..misc symbols, and surrogate pairs of emoji planes).
+const PICTOGRAPH = /[←-⯿]|[\uD83C-\uD83E]/;
 
-    await waitFor(() => expect(screen.getByText('Approval Pesanan')).toBeInTheDocument());
-    for (const label of ADMIN_MENUS) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-    }
-    // Payments remains visible to admin.
-    expect(screen.getByText('Pembayaran')).toBeInTheDocument();
-  });
-
-  it('links each admin menu to its /admin route', async () => {
-    mockRole('admin');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Harga Produk')).toBeInTheDocument());
-    const hrefFor = (label: string) =>
-      screen.getByText(label).closest('a')?.getAttribute('href');
-    expect(hrefFor('Approval Pesanan')).toBe('/admin/orders');
-    expect(hrefFor('Harga Produk')).toBe('/admin/products');
-    expect(hrefFor('Kelola pengguna')).toBe('/admin/users');
-    expect(hrefFor('Kelola promosi')).toBe('/admin/promotions');
-    expect(hrefFor('Performa sales')).toBe('/admin/sales-performance');
-    expect(hrefFor('Roster Driver')).toBe('/admin/drivers');
-  });
-
-  it('shows the Kelola Akses menu for admin', async () => {
-    mockRole('admin');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Kelola Akses')).toBeInTheDocument());
-    expect(screen.getByText('Kelola Akses').closest('a')?.getAttribute('href')).toBe('/admin/rbac');
-  });
-
-  it('points the Outlet menu at /admin/outlets for admin (not the public /outlets)', async () => {
-    mockRole('admin');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Outlet')).toBeInTheDocument());
-    expect(screen.getByText('Outlet').closest('a')?.getAttribute('href')).toBe('/admin/outlets');
-    // The public registration form must NOT be the admin destination.
-    expect(screen.queryByText('Outlet')?.closest('a')?.getAttribute('href')).not.toBe('/outlets');
-  });
-
-  it('keeps the Outlet menu on the public /outlets route for non-admin roles', async () => {
-    mockRole('outlet');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Outlet')).toBeInTheDocument());
-    expect(screen.getByText('Outlet').closest('a')?.getAttribute('href')).toBe('/outlets');
-  });
-
-  it.each(['outlet', 'sales', 'driver'])('hides every admin menu from %s', async (role) => {
+describe('Sidebar approved hierarchy', () => {
+  it.each(['admin', 'platform_owner'])('renders exactly 6 groups and 15 ordered items for %s', async (role) => {
     mockRole(role);
     await renderSidebar();
+    await waitFor(() => expect(screen.getByText('Audit Log')).toBeInTheDocument());
 
-    // Wait until the role has resolved (a menu the role can see is visible).
-    await waitFor(() => expect(screen.getByText('Pesanan')).toBeInTheDocument());
-    for (const label of ADMIN_MENUS) {
-      expect(screen.queryByText(label)).not.toBeInTheDocument();
-    }
-    expect(screen.queryByText('Kelola Akses')).not.toBeInTheDocument();
+    expect(texts('[data-menu-group] h2')).toEqual(GROUPS);
+    expect(texts('nav a')).toEqual(ITEMS);
+    expect(screen.queryByText('Marketplace')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('nav svg[data-icon]')).toHaveLength(15);
+    expect(document.querySelector('nav')?.textContent).not.toMatch(PICTOGRAPH);
   });
 
-  it('shows finance exactly the menus the default matrix grants', async () => {
+  it('routes items to canonical pages; admin manages outlets on /admin/outlets', async () => {
+    mockRole('admin');
+    await renderSidebar();
+    await waitFor(() => expect(screen.getByText('Sales Channel')).toBeInTheDocument());
+    expect(hrefFor('Sales Channel')).toBe('/sales-channels');
+    expect(hrefFor('Outlet / Customer')).toBe('/admin/outlets');
+    expect(hrefFor('Kasir / POS')).toBe('/pos');
+    expect(hrefFor('Persediaan')).toBe('/inventory');
+    expect(hrefFor('Pengaturan')).toBe('/settings');
+    expect(hrefFor('Audit Log')).toBe('/audit-logs');
+    expect(hrefFor('Operasi Lapangan')).toBe('/admin/tracking');
+  });
+
+  it('marks the current page and flags unimplemented modules', async () => {
+    mockRole('admin');
+    await renderSidebar();
+    await waitFor(() => expect(screen.getByText('Dasbor')).toBeInTheDocument());
+    expect(screen.getByText('Dasbor').closest('a')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Kasir / POS').closest('a')).toHaveTextContent('Belum aktif');
+    expect(screen.getByText('Pesanan').closest('a')).not.toHaveTextContent('Belum aktif');
+  });
+
+  it('keeps the public /outlets route for non-admin roles', async () => {
+    mockRole('outlet');
+    await renderSidebar();
+    await waitFor(() => expect(screen.getByText('Outlet / Customer')).toBeInTheDocument());
+    expect(hrefFor('Outlet / Customer')).toBe('/outlets');
+  });
+
+  it.each(['outlet', 'sales', 'driver', 'finance', 'supplier'])('hides blocked modules and admin tools from %s', async (role) => {
+    mockRole(role);
+    await renderSidebar();
+    await waitFor(() => expect(screen.getByText('Worktree')).toBeInTheDocument());
+    for (const label of ['Kasir / POS', 'Persediaan', 'Audit Log', 'Marketplace']) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
+  });
+
+  it('shows finance exactly the items the default matrix grants', async () => {
     mockRole('finance');
     await renderSidebar();
-
-    // Visible: dashboard, orders, products, outlets, marketplace, payments,
-    // delivery, sales, invoices, worktree.
     await waitFor(() => expect(screen.getByText('Pembayaran')).toBeInTheDocument());
-    for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet', 'Marketplace', 'Pengiriman', 'Sales', 'Worktree']) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-    }
-    // Hidden: analytics / data_intelligence / operations / admin_*.
-    for (const label of ['Analitik', 'Data Intelligence', 'Operasi', ...ADMIN_MENUS, 'Kelola Akses']) {
-      expect(screen.queryByText(label)).not.toBeInTheDocument();
-    }
-  });
-});
-
-describe('Sidebar Worktree visibility', () => {
-  it.each(['outlet', 'finance', 'admin', 'sales', 'driver', 'supplier', 'platform_owner'])(
-    'shows Worktree for %s role',
-    async (role) => {
-      mockRole(role);
-      await renderSidebar();
-
-      await waitFor(() => expect(screen.getByText('Worktree')).toBeInTheDocument());
-      expect(screen.getByText('Worktree').closest('a')?.getAttribute('href')).toBe('/worktree');
-    },
-  );
-});
-
-describe('Sidebar Analitik gate', () => {
-  it('hides Analitik from outlet users', async () => {
-    mockRole('outlet');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Pesanan')).toBeInTheDocument());
-    expect(screen.queryByText('Analitik')).not.toBeInTheDocument();
-  });
-
-  it('shows Analitik, Phase 9 menus, and every admin item to platform_owner', async () => {
-    mockRole('platform_owner');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Analitik')).toBeInTheDocument());
-    expect(screen.getByText('Data Intelligence')).toBeInTheDocument();
-    expect(screen.getByText('Aksi AI')).toBeInTheDocument();
-    expect(screen.getByText('Eksperimen AI')).toBeInTheDocument();
-    expect(screen.getByText('Rantai Pasok')).toBeInTheDocument();
-    for (const label of ADMIN_MENUS) {
+    for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet / Customer', 'Sales Channel', 'Pengiriman', 'Sales', 'Worktree']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
   });
 
-  it('keeps Analitik and Phase 9 menus visible to admin', async () => {
-    mockRole('admin');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Analitik')).toBeInTheDocument());
-    expect(screen.getByText('Analitik').closest('a')?.getAttribute('href')).toBe('/analytics');
-    expect(screen.getByText('Aksi AI').closest('a')?.getAttribute('href')).toBe('/ai-actions');
-    expect(screen.getByText('Eksperimen AI').closest('a')?.getAttribute('href')).toBe('/admin/ai-experiments');
-    expect(screen.getByText('Rantai Pasok').closest('a')?.getAttribute('href')).toBe('/supply-chain');
-  });
-});
-
-describe('Sidebar field-ops menu (Phase 8)', () => {
-  it('shows Operasi Lapangan to admin and links to /admin/tracking', async () => {
-    mockRole('admin');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Operasi Lapangan')).toBeInTheDocument());
-    expect(screen.getByText('Operasi Lapangan').closest('a')?.getAttribute('href')).toBe(
-      '/admin/tracking',
-    );
-  });
-
-  it.each(['sales', 'driver'])('shows Operasi Lapangan to %s (read)', async (role) => {
+  it.each(['sales', 'driver'])('shows Operasi Lapangan to %s', async (role) => {
     mockRole(role);
     await renderSidebar();
-
     await waitFor(() => expect(screen.getByText('Operasi Lapangan')).toBeInTheDocument());
   });
 
-  it('hides Operasi Lapangan from outlet and finance', async () => {
+  it('hides Operasi Lapangan from outlet', async () => {
     mockRole('outlet');
     await renderSidebar();
     await waitFor(() => expect(screen.getByText('Pesanan')).toBeInTheDocument());
     expect(screen.queryByText('Operasi Lapangan')).not.toBeInTheDocument();
   });
 
-  it('hides Roster Driver from sales and driver', async () => {
-    mockRole('driver');
-    await renderSidebar();
-
-    await waitFor(() => expect(screen.getByText('Pesanan')).toBeInTheDocument());
-    expect(screen.queryByText('Roster Driver')).not.toBeInTheDocument();
+  it('collapses to icons with accessible labels and no text', async () => {
+    mockRole('admin');
+    const { default: Sidebar } = await import('@/components/Sidebar');
+    render(<Sidebar collapsed onToggleCollapse={() => undefined} />);
+    await waitFor(() => expect(document.querySelectorAll('nav a')).toHaveLength(15));
+    expect(screen.getByLabelText('Pesanan')).toHaveAttribute('title', 'Pesanan');
+    expect(screen.queryByText('Pesanan')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Perluas sidebar')).toBeInTheDocument();
   });
 });
 
@@ -238,14 +154,12 @@ describe('Sidebar dummy parity', () => {
   it('resolves menus from the dummy matrix with zero network', async () => {
     useDummyStore.getState().toggle();
     localStorage.setItem('ddp_role', 'outlet');
-
     const fetchSpy = jest.fn();
     (globalThis as unknown as { fetch: unknown }).fetch = fetchSpy;
 
     await renderSidebar();
 
     await waitFor(() => expect(screen.getByText('Produk')).toBeInTheDocument());
-    expect(screen.queryByText('Analitik')).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

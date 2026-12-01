@@ -12,7 +12,7 @@ function roleDestination(role: string, fallback: string) {
   if (role === 'sales') return '/sales/orders';
   // Supplier has no analytics access, so the dashboard would 403 — send it to
   // the marketplace instead (supplier holds `edit` on the marketplace menu).
-  if (role === 'supplier') return '/marketplace';
+  if (role === 'supplier') return '/sales-channels';
   // admin / finance / platform_owner home is the dashboard, but an explicit
   // redirect param (passed as fallback) is honored for these roles.
   return fallback;

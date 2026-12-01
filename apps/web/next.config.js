@@ -11,6 +11,10 @@ const nextConfig = {
   images: {
     domains: ['localhost'],
   },
+  // Legacy navigation routes (mirrors LEGACY_REDIRECTS in src/lib/navigation.ts).
+  async redirects() {
+    return [{ source: '/marketplace', destination: '/sales-channels', permanent: false }];
+  },
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api',
   },

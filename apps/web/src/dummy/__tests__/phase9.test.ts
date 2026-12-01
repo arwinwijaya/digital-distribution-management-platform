@@ -160,15 +160,14 @@ describe('Phase 9 menu RBAC wiring', () => {
     localStorage.setItem('ddp_token', 't-token');
   });
 
-  it.each(['admin', 'platform_owner'])('shows Aksi AI, Rantai Pasok, and Eksperimen AI for %s', async (role) => {
+  // Phase 9 tools left the sidebar (approved 6-group contract); admins reach them via Pengaturan.
+  it.each(['admin', 'platform_owner'])('shows the Pengaturan entry point for %s', async (role) => {
     localStorage.setItem('ddp_role', role);
     useDummyStore.getState().toggle();
 
     render(React.createElement(Sidebar));
 
-    await expect(screen.findByText('Aksi AI')).resolves.toBeInTheDocument();
-    await expect(screen.findByText('Rantai Pasok')).resolves.toBeInTheDocument();
-    await expect(screen.findByText('Eksperimen AI')).resolves.toBeInTheDocument();
+    await expect(screen.findByText('Pengaturan')).resolves.toBeInTheDocument();
   });
 
   it.each(['outlet', 'sales'])('hides all Phase 9 menus for %s', async (role) => {

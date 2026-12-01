@@ -83,7 +83,7 @@ describe('Cycle 1 — Sidebar offline role when dummy ON', () => {
         expect(screen.getByText('Invoice')).toBeInTheDocument();
         expect(screen.getByText('Pembayaran')).toBeInTheDocument();
       });
-      for (const label of ['Pesanan', 'Produk', 'Outlet', 'Marketplace', 'Pengiriman', 'Sales', 'Worktree']) {
+      for (const label of ['Pesanan', 'Produk', 'Outlet / Customer', 'Sales Channel', 'Pengiriman', 'Sales', 'Worktree']) {
         expect(screen.getByText(label)).toBeInTheDocument();
       }
 
@@ -237,7 +237,7 @@ describe('Cycle 4 — Sidebar menu empty until login', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Data Intelligence')).toBeInTheDocument();
+      expect(screen.getByText('Audit Log')).toBeInTheDocument();
       expect(screen.getByText('Dasbor')).toBeInTheDocument();
     });
   });

@@ -1,33 +1,37 @@
-# Resume — Pocket Grinding: Outlet & Sales Ordering UX
+# Task Summary — Digital Distribution Management Platform Refactor
 
-**Tanggal:** 2026-10-23
-**Status:** Draft GWT tersimpan; belum siap untuk desain atau handoff karena masih ada klarifikasi blocking dari tinjauan edge-case independen.
+Requested implementation of the approved administrator sidebar refactor (6 groups, 15 items) and connected business workflows. Currently focused on the navigation milestone: centralized configuration, grouped rendering, and RBAC integration.
 
-## Tujuan dan cakupan
-Mengeksplorasi peluang UI/UX untuk dua subalur pemesanan yang terpisah, tanpa mengimplementasikan perubahan produk:
+# Architecture Impact
 
-1. **Outlet — `OrderForm`:** submit online, antrean offline, hasil sinkronisasi, persistensi lokal, dan keamanan lintas akun.
-2. **Sales — `/sales/orders`:** pemilihan outlet dalam wilayah, submit langsung, validasi, hasil submit tak pasti, dan riwayat pesanan sales sebagai cara verifikasi.
+- **Layering**: Introduced `apps/web/src/lib/navigation.ts` as a centralized navigation schema.
+- **Frontend**: Shifting `Sidebar.tsx` from hardcoded flat `NAV_ITEMS` to dynamic, grouped rendering driven by the centralized schema and `useRbacStore`.
+- **RBAC**: Preserving existing permission mapping while honest labeling capability gaps (unavailable states) for administrators.
+- **Invariants**: Maintaining `platform_owner` and `admin` as the only roles authorized to see unavailable/future capabilities.
 
-## Temuan kerja yang sudah tercatat
-- Stack Docker development lokal sebelumnya diverifikasi sehat: API health mengembalikan HTTP 200, database dan Redis sehat, serta web merespons HTTP 200. Tidak menampilkan nilai rahasia.
-- Pitch eksplorasi UI/UX tersimpan di `docs/pocket/spec/2026-10-23-ui-ux-improvement-opportunities/pitch-exploration.md`.
-- GWT/example mapping untuk alur outlet dan sales tersimpan di `docs/pocket/spec/2026-10-23-ui-ux-improvement-opportunities/phase-4-example-mapping.md`.
-- Tes yang diperiksa membuktikan beberapa perilaku saat ini, termasuk sukses online dan antrean/sinkronisasi outlet. Tes belum membuktikan seluruh kebutuhan UX dalam draft.
+# Modified Files
 
-## Keputusan pengguna yang tercermin dalam draft
-- Pesanan outlet yang tertunda tidak boleh dikirim dengan akun berbeda dari akun asal; tahan sampai akun asal autentikasi kembali.
-- Item antrean lama yang pemilik asalnya tak dapat dipastikan tidak boleh dikirim dengan akun aktif; hanya dapat dihapus setelah tindakan sadar dan konfirmasi pengguna.
-- Jika hasil submit sales tidak pasti, jangan mengirim ulang otomatis atau menyatakan pasti gagal. Pengguna harus dapat memeriksa riwayat pesanan miliknya. Jika pesanan tidak terlihat, ketidakhadirannya bukan bukti submit gagal atau retry aman.
+- `apps/web/src/lib/navigation.ts`: New centralized navigation configuration (Groups: Overview, Master Data, Transaksi, Distribusi, Operasional, System).
+- `apps/web/src/lib/navigation.test.ts`: New contract tests for the 15-item hierarchy and ordering.
+- `apps/web/src/__tests__/rbac-integration.test.tsx`: Updated integration tests to align with new navigation labels and grouping (partially failing, in progress).
 
-## Blocker dari review edge-case independen
-Jangan menetapkan desain atau menyatakan spesifikasi siap sebelum perilaku berikut diperjelas dan GWT direview kembali:
-1. **Pergantian akun saat flush:** O9 mencegah pengiriman item berikutnya setelah pergantian, tetapi belum menjamin akun A tidak memakai kredensial akun B bila perubahan terjadi di antara pemeriksaan identitas dan pemilihan kredensial.
-2. **Penghapusan item tanpa pemilik:** Belum ditetapkan apakah akun aktif yang tidak terkait boleh menghapus item lama yang pemiliknya tak dapat diverifikasi; ini menyisakan ambiguitas otorisasi dan risiko kehilangan data.
-3. **Hasil sinkronisasi outlet tak pasti:** Kegagalan transport dapat terjadi setelah server membuat pesanan. Retensi lalu pengiriman ulang tanpa aturan dapat membuat pesanan duplikat; perlakuan terhadap kasus ini perlu diputuskan.
-4. **Riwayat sales terlambat/tidak lengkap/tidak tersedia:** GWT menyatakan bahwa pesanan yang tak terlihat bukan bukti gagal. Perlu diperjelas komunikasi/pemulihan agar pengguna memahami bahwa hasil tetap tak pasti dan tidak menganggap retry aman.
+# Validation
 
-## Langkah berikutnya
-- Minta keputusan/clarification hanya untuk blocker yang memerlukan pilihan produk.
-- Revisi stories, rules, examples, dan GWT terkait; kirim perubahan ke tinjauan edge-case independen.
-- Setelah blocker tertangani dan tinjauan clear, baru validasi arsitektur serta susun proposal desain dan minta persetujuan. Belum ada implementasi produk yang diotorisasi.
+- `npm test src/lib/navigation.test.ts`: **FAILED**. Contract ordering passed, but path registration failed because some canonical paths (e.g., `/sales-channels`) do not yet have physical `page.tsx` files.
+- `npm test src/__tests__/rbac-integration.test.tsx`: **FAILED**. Fails because the sidebar does not yet implement grouped rendering or the expected accessible names ("Menu utama").
+- **Visual Validation**: Pending. Reachable at `http://localhost:8080` but source changes not yet reflected (no bind mount).
+
+# Knowledge Synchronization
+
+| Artifact | Status | Evidence / limitation |
+|---|---|---|
+| Graphify | Partial | Fresh at HEAD, but not yet updated with new `navigation.ts` structure. |
+| Serena | Partial | Frontend/Backend memories consulted; `Sidebar` symbol inspected. |
+| `SYSTEM_DESIGN.md` | Synchronized | Used as the source of truth for the 15-item hierarchy. |
+
+# Risks
+
+- **Module Gaps**: `/pos`, `/inventory`, `/settings`, `/audit-logs`, and `/sales-channels` are unrouted. Test failure confirms they are not yet registered in `src/app`.
+- **RBAC Complexity**: 15-item hierarchy must be carefully filtered for restricted roles without granting unauthorized access.
+- **POS Scope**: POS lookup is available in the API but transaction writes are disabled (`POS_WRITES_ENABLED=off`).
+- **Development Sync**: Changes in the local filesystem are not reflected in the running Docker container. Rebuilding or using a loopback port with a dev server is required for visual confirmation.

@@ -224,7 +224,7 @@ describe('LoginPage outlet-first presentation', () => {
     ['platform_owner', '/dashboard'],
     ['driver', '/delivery'],
     ['sales', '/sales/orders'],
-    ['supplier', '/marketplace'],
+    ['supplier', '/sales-channels'],
   ])('redirects %s logins to %s and refreshes after replace', async (role, destination) => {
     await submitLogin(role);
 

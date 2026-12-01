@@ -7,44 +7,11 @@ import { apiUrl, authHeaders, getStoredToken } from '@/lib/api';
 import { useDummyStore } from '@/dummy/store';
 import { useRbacStore } from '@/store/useRbacStore';
 import type { RbacLevel } from '@/dummy/rbac';
+import NavIcon from '@/components/NavIcon';
+import { isNavigationItemActive, resolveNavigationHref, visibleNavigation } from '@/lib/navigation';
 
-type NavItem = { key: string; href: string; label: string; icon: string; adminHref?: string };
 type SidebarAuth = { role: string | null; authResolved: boolean; authenticated: boolean };
 type AuthChangeDetail = { token?: string | null; role?: string | null };
-
-const NAV_ITEMS: NavItem[] = [
-  // Operasional Harian
-  { key: 'dashboard',    href: '/dashboard',     label: 'Dasbor',        icon: '📊' },
-  { key: 'invoices',     href: '/invoices',      label: 'Invoice',       icon: '🧾' },
-  { key: 'orders',       href: '/orders',        label: 'Pesanan',       icon: '🛒' },
-  { key: 'products',     href: '/products',      label: 'Produk',        icon: '📦' },
-  { key: 'outlets',      href: '/outlets',       label: 'Outlet',        icon: '🏪', adminHref: '/admin/outlets' },
-  { key: 'marketplace',  href: '/marketplace',   label: 'Marketplace',   icon: '🌐' },
-  { key: 'payments',     href: '/payments',      label: 'Pembayaran',    icon: '💳' },
-  { key: 'delivery',     href: '/delivery',      label: 'Pengiriman',    icon: '🚚' },
-  { key: 'sales',        href: '/sales',         label: 'Sales',         icon: '📋' },
-  { key: 'worktree',     href: '/worktree',      label: 'Worktree',      icon: '🌳' },
-  // Operasi Lapangan (field_ops)
-  { key: 'field_ops',    href: '/admin/tracking', label: 'Operasi Lapangan', icon: '📍' },
-  // Supply Chain (Phase 9) — group operasional
-  { key: 'supply_chain', href: '/supply-chain',  label: 'Rantai Pasok',  icon: '🔗' },
-  // Analitik & Insight (admin)
-  { key: 'analytics',         href: '/analytics',         label: 'Analitik',         icon: '📈' },
-  { key: 'data_intelligence', href: '/data-intelligence', label: 'Data Intelligence', icon: '🗺️' },
-  { key: 'operations',        href: '/operations',        label: 'Operasi',          icon: '🔧' },
-  // AI Actions (Phase 9) — group analitik
-  { key: 'ai_actions',      href: '/ai-actions',      label: 'Aksi AI',          icon: '🤖' },
-  // AI Experiments (Phase 9 / T15)
-  { key: 'ai_experiments',  href: '/admin/ai-experiments', label: 'Eksperimen AI',    icon: '🧪' },
-  // Admin Management
-  { key: 'admin_orders',            href: '/admin/orders',            label: 'Approval Pesanan', icon: '⚙️' },
-  { key: 'admin_products',          href: '/admin/products',          label: 'Harga Produk',     icon: '💰' },
-  { key: 'admin_users',             href: '/admin/users',             label: 'Kelola pengguna',  icon: '👥' },
-  { key: 'admin_promotions',        href: '/admin/promotions',        label: 'Kelola promosi',   icon: '🎁' },
-  { key: 'admin_sales_performance', href: '/admin/sales-performance', label: 'Performa sales',   icon: '🎯' },
-  { key: 'rbac_matrix',             href: '/admin/rbac',              label: 'Kelola Akses',     icon: '🔐' },
-  { key: 'driver_roster',           href: '/admin/drivers',           label: 'Roster Driver',    icon: '👥' },
-];
 
 type MeResponse = { role: string | null; rbac: Record<string, RbacLevel> | null };
 
@@ -154,47 +121,57 @@ function useSidebarAuth(): SidebarAuth {
   return { role, authResolved, authenticated };
 }
 
-function SidebarNavigation({ pathname, role, authResolved, authenticated, onClose }: { pathname: string; role: string | null; authResolved: boolean; authenticated: boolean; onClose?: () => void }) {
+function SidebarNavigation({ pathname, role, authResolved, authenticated, collapsed, onClose }: { pathname: string; role: string | null; authResolved: boolean; authenticated: boolean; collapsed: boolean; onClose?: () => void }) {
   // Subscribe to the store so visibility re-renders once hydration lands.
   const map = useRbacStore((state) => state.map);
-  const visibleItems = !authResolved || !authenticated
-    ? []
-    : NAV_ITEMS.filter((item) => (map?.[item.key] ?? 'none') !== 'none');
-  return <nav className="flex-1 overflow-y-auto slim-scroll px-3 py-4 space-y-1">
-    {visibleItems.map((item) => {
-      const { label, icon } = item;
-      // Admins manage outlets on the admin page; other roles keep the public
-      // registration form. Other items simply use their declared href.
-      const href = item.adminHref && role === 'admin' ? item.adminHref : item.href;
-      const isActive = pathname === href || pathname.startsWith(href + '/');
-      return <Link key={href} href={href} onClick={onClose} className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors duration-100 ${isActive ? 'bg-primary-50 text-primary-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
-        <span className="text-base" aria-hidden>{icon}</span>
-        <span>{label}</span>
-      </Link>;
-    })}
+  const groups = !authResolved || !authenticated ? [] : visibleNavigation(map, role);
+  return <nav aria-label="Menu utama" className="flex-1 overflow-y-auto slim-scroll px-2 py-3">
+    {groups.map((group) => <div key={group.id} className="mb-3" data-menu-group={group.id}>
+      <h2 className={collapsed ? 'sr-only' : 'px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-gray-400'}>{group.label}</h2>
+      {collapsed && <div className="mx-3 mb-1 border-t border-gray-100" aria-hidden />}
+      <ul className="space-y-0.5">
+        {group.items.map((entry) => {
+          const href = resolveNavigationHref(entry, role);
+          const isActive = isNavigationItemActive(entry, pathname);
+          return <li key={entry.id}>
+            <Link href={href} onClick={onClose} title={collapsed ? entry.label : undefined} aria-label={collapsed ? entry.label : undefined} aria-current={isActive ? 'page' : undefined} data-menu-id={entry.id}
+              className={`flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] font-medium transition-colors duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${collapsed ? 'justify-center px-0' : ''} ${isActive ? 'bg-primary-50 text-primary-700 shadow-[inset_3px_0_0_0] shadow-primary-600' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
+              <NavIcon name={entry.icon} />
+              {!collapsed && <span className="truncate">{entry.label}</span>}
+              {!collapsed && entry.availability === 'unavailable' && <span aria-hidden="true" className="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-[9.5px] font-medium uppercase text-gray-500">Belum aktif</span>}
+            </Link>
+          </li>;
+        })}
+      </ul>
+    </div>)}
   </nav>;
 }
 
-function SidebarBrand() {
-  return <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-gray-100 px-5">
-    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-600 text-sm font-bold text-white">D</div>
-    <span className="text-[15px] font-semibold text-gray-900 truncate">Digital Dist.</span>
+function SidebarBrand({ collapsed }: { collapsed: boolean }) {
+  return <div className={`flex h-14 shrink-0 items-center gap-2.5 border-b border-gray-100 ${collapsed ? 'justify-center px-0' : 'px-4'}`}>
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-sm font-bold text-white">D</div>
+    {!collapsed && <span className="text-[15px] font-semibold text-gray-900 truncate">Digital Dist.</span>}
   </div>;
 }
 
-function SidebarFooter() {
-  return <div className="shrink-0 border-t border-gray-100 px-5 py-4">
-    <p className="text-[11px] text-gray-400 leading-tight">Digital Distribution<br />Management Platform</p>
+function SidebarFooter({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleCollapse?: () => void }) {
+  return <div className="shrink-0 border-t border-gray-100 px-3 py-2">
+    {onToggleCollapse && <button type="button" onClick={onToggleCollapse} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+      className="hidden h-8 w-full items-center justify-center gap-2 rounded-md text-[12px] text-gray-500 hover:bg-gray-50 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 lg:flex">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={`h-4 w-4 ${collapsed ? 'rotate-180' : ''}`} aria-hidden><path d="M15 6l-6 6 6 6" /></svg>
+      {!collapsed && <span>Ciutkan</span>}
+    </button>}
+    {!collapsed && <p className="mt-1 text-[10.5px] text-gray-400 leading-tight">Digital Distribution<br />Management Platform</p>}
   </div>;
 }
 
-export default function Sidebar({ onClose }: { onClose?: () => void }) {
+export default function Sidebar({ onClose, collapsed = false, onToggleCollapse }: { onClose?: () => void; collapsed?: boolean; onToggleCollapse?: () => void }) {
   const pathname = usePathname();
   const { role, authResolved, authenticated } = useSidebarAuth();
 
-  return <aside className="fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-white border-r border-gray-200 shadow-sidebar">
-    <SidebarBrand />
-    <SidebarNavigation pathname={pathname} role={role} authResolved={authResolved} authenticated={authenticated} onClose={onClose} />
-    <SidebarFooter />
+  return <aside className={`fixed inset-y-0 left-0 z-40 flex flex-col bg-white border-r border-gray-200 shadow-sidebar ${collapsed ? 'w-[68px]' : 'w-60'}`}>
+    <SidebarBrand collapsed={collapsed} />
+    <SidebarNavigation pathname={pathname} role={role} authResolved={authResolved} authenticated={authenticated} collapsed={collapsed} onClose={onClose} />
+    <SidebarFooter collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
   </aside>;
 }

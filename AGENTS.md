@@ -80,7 +80,8 @@ Layering: Route → Controller (thin) → FormRequest (validation) → Service (
 - Read `apps/web/AGENTS.md` first: this Next.js has breaking changes; consult the relevant guide under `node_modules/next/dist/docs/` before writing Next-specific code. If those docs are not available locally, do not guess; ask or establish the documented version first.
 - One folder per route with `page.tsx`; data access in sibling `api.ts` (or `src/lib/*-api.ts`), not inline in pages. Token/URL helpers from `@/lib/api`. Alias `@/*` → `src/*`. Reuse `@/components/ui`.
 - Dummy mode: use `withDummyRead` to prevent live network reads. Do not assume it guards writes. Preserve dummy/live isolation in POS work and test that dummy transactions do not reach live write APIs; consult the spec before treating any A6 implementation detail as an approved decision.
-- Adding/renaming a route: update loaders, `src/components/Sidebar.tsx` role visibility, and RBAC mirrors in the same change.
+- Adding/renaming a route: update loaders, `src/lib/navigation.ts` (the only sidebar source; `Sidebar.tsx` renders it), and RBAC mirrors in the same change.
+- **Navigation contract:** the six-group, fifteen-item sidebar in `SYSTEM_DESIGN.md` §6.1 is mandatory. Preserve group structure, order, naming, routes, legacy redirects and RBAC visibility unless the user explicitly approves a change. Every navigation task must run `npx jest src/lib/navigation.test.ts src/components/Sidebar.test.tsx` and verify the affected routes.
 - API response-shape change: update the matching `api.ts` loader and its `*.test.ts` in the same change.
 - User-facing copy in Indonesian (`APP_LOCALE=id`); identifiers and code comments in English.
 

@@ -12,7 +12,7 @@ Public: `/` (landing), `/outlets` (registration). App: `/dashboard`, `/orders`, 
 
 ## Layout / navigation
 - `src/components/AppShell.tsx` - shell; hides sidebar/topbar on `/`.
-- `src/components/Sidebar.tsx` - role-filtered nav. finance -> only `finance:true` items; admin/platform_owner -> all; others -> non-adminOnly. Admin sees `adminHref` override for outlets. Role resolved from `/auth/me` (or localStorage when dummy ON).
+- `src/lib/navigation.ts` - SINGLE source of the sidebar (6 groups / 15 items, approved contract in SYSTEM_DESIGN.md §6.1; guarded by navigation.test.ts). `src/components/Sidebar.tsx` only renders it (SVG icons via NavIcon, collapse state from AppShell). Visibility = rbac key != none; `availability:'unavailable'` items (POS, Persediaan, Audit Log) are admin/platform_owner-only and their pages use `FeatureUnavailable`. Old admin tools are reached from `/settings`. `/marketplace` redirects to `/sales-channels` via next.config.js. Role resolved from `/auth/me` (or localStorage when dummy ON).
 - `src/components/Topbar.tsx` - logout (clears token + reloads to `/`) and the dummy-mode toggle.
 
 ## Data layer

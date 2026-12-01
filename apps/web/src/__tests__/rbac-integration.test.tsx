@@ -90,10 +90,10 @@ describe('RBAC integration — auth → store → sidebar', () => {
     render(<Sidebar />);
 
     await waitFor(() => expect(screen.getByText('Pembayaran')).toBeInTheDocument());
-    for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet / Customer', 'Pengiriman', 'Sales', 'Worktree']) {
+    for (const label of ['Dasbor', 'Invoice', 'Pesanan', 'Produk', 'Outlet / Customer', 'Sales Channel', 'Pengiriman', 'Sales', 'Worktree']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    for (const label of ['Sales Channel', 'Marketplace', 'Kasir / POS', 'Persediaan', 'Pengaturan', 'Audit Log', 'Analitik', 'Data Intelligence', 'Operasi', 'Approval Pesanan', 'Kelola Akses']) {
+    for (const label of ['Marketplace', 'Kasir / POS', 'Persediaan', 'Pengaturan', 'Audit Log', 'Analitik', 'Data Intelligence', 'Operasi', 'Approval Pesanan', 'Kelola Akses']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
   });
@@ -119,21 +119,21 @@ describe('RBAC integration — auth → store → sidebar', () => {
     // Admin session: hydrates the caller's map (admin sees the admin menus).
     useRbacStore.getState().hydrateFromMe(getDummyMatrix('admin'), 'admin');
     render(<Sidebar />);
-    await waitFor(() => expect(screen.getByText('Kelola pengguna')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Worktree')).toBeInTheDocument());
 
     // The admin page loads the full matrix and reveals the editor.
     render(<Page />);
-    await waitFor(() => expect(screen.getByTestId('cell-admin-admin_users')).toHaveValue('read'));
+    await waitFor(() => expect(screen.getByTestId('cell-admin-worktree')).toHaveValue('read'));
 
-    // Change admin→admin_users to none and save.
-    fireEvent.change(screen.getByTestId('cell-admin-admin_users'), { target: { value: 'none' } });
+    // Change admin→worktree to none and save.
+    fireEvent.change(screen.getByTestId('cell-admin-worktree'), { target: { value: 'none' } });
     fireEvent.click(screen.getByRole('button', { name: /simpan/i }));
 
-    await waitFor(() => expect(screen.getByTestId('cell-admin-admin_users')).toHaveValue('none'));
-    expect(serverMatrix.admin.admin_users).toBe('none');
+    await waitFor(() => expect(screen.getByTestId('cell-admin-worktree')).toHaveValue('none'));
+    expect(serverMatrix.admin.worktree).toBe('none');
 
     // The caller's OWN sidebar reflects the change (their role's map updated).
-    await waitFor(() => expect(screen.queryByText('Kelola pengguna')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Worktree' })).not.toBeInTheDocument());
   });
 });
 

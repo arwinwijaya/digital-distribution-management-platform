@@ -95,7 +95,7 @@ flowchart LR
 
 ## 6. Frontend application
 
-**AS-IS:** Next App Router; pages include login, dashboard, orders, products, outlets, marketplace, invoices, payments, delivery, sales, worktree, analytics, operations and data-intelligence. Tokens/role live in `localStorage`; browser fetch adds Bearer token. No `middleware.ts` or `proxy.ts` route protection found. **AS-IS dummy mode:** frontend in-memory graph/seeded generator; `withDummyRead` guards reads and mutations use `dummy/mutations`; not a general live/dummy database abstraction. Backend `DUMMY_MODE` affects invoice detail and PDF behavior, not general API writes. **GAP:** Sidebar includes `/supply-chain` and `/ai-actions` links for which matching app routes were not found.
+**AS-IS:** Next App Router; pages include login, dashboard, orders, products, outlets, marketplace, invoices, payments, delivery, sales, worktree, analytics, operations and data-intelligence. Tokens/role live in `localStorage`; browser fetch adds Bearer token. No `middleware.ts` or `proxy.ts` route protection found. **AS-IS dummy mode:** frontend in-memory graph/seeded generator; `withDummyRead` guards reads and mutations use `dummy/mutations`; not a general live/dummy database abstraction. Backend `DUMMY_MODE` affects invoice detail and PDF behavior, not general API writes. **RESOLVED:** the former dead `/supply-chain` and `/ai-actions` sidebar links were removed (see §6.1).
 
 ```mermaid
 flowchart LR
@@ -105,6 +105,33 @@ flowchart LR
   Guard -->|"live mode"| API["Bearer API fetch"]
   API --> Server["Laravel"]
 ```
+
+## 6.1 Navigation contract (mandatory)
+
+**IMPLEMENTED (apps/web, verified in running container):** the sidebar renders only from `apps/web/src/lib/navigation.ts` (`NAVIGATION_GROUPS`). Group order, item order, ids and labels below are an approved contract enforced by `src/lib/navigation.test.ts` and `src/components/Sidebar.test.tsx`. Visibility = RBAC menu key not `none`; `availability: 'unavailable'` items are shown to `admin`/`platform_owner` only, flagged "Belum aktif", and their page states the blocker instead of faking functionality.
+
+| Group | Menu (id) | Route | RBAC key | Status |
+|---|---|---|---|---|
+| OVERVIEW | Dasbor (`dashboard`) | `/dashboard` | `dashboard` | Existing, working |
+| MASTER DATA | Produk (`products`) | `/products` | `products` | Existing; barcode UI/CRUD gaps |
+| MASTER DATA | Sales Channel (`sales_channel`) | `/sales-channels` (legacy `/marketplace` redirects) | `marketplace` | Renamed existing supplier/product catalogue; **GAP:** no Sales Channel CRUD/entity |
+| MASTER DATA | Outlet / Customer (`customers`) | `/outlets`; `/admin/outlets` for admin/platform_owner | `outlets` | Existing outlet management |
+| TRANSAKSI | Kasir / POS (`kasir`) | `/pos` | `kasir` | **BLOCKED:** page is an unavailable notice; `POS_WRITES_ENABLED` off, `GET /pos/lookup` only |
+| TRANSAKSI | Pesanan (`orders`) | `/orders` | `orders` | Existing B2B order flow |
+| TRANSAKSI | Invoice (`invoices`) | `/invoices` | `invoices` | Existing |
+| TRANSAKSI | Pembayaran (`payments`) | `/payments` | `payments` | Existing; **GAP:** no payment-method CRUD/verify/reverse |
+| DISTRIBUSI | Persediaan (`inventory`) | `/inventory` | none (admin only) | **GAP:** unavailable notice; no stock model, opening balance/deduction rule undecided |
+| DISTRIBUSI | Pengiriman (`delivery`) | `/delivery` | `delivery` | Existing |
+| OPERASIONAL | Sales (`sales`) | `/sales` | `sales` | Existing |
+| OPERASIONAL | Worktree (`worktree`) | `/worktree` | `worktree` | Existing |
+| OPERASIONAL | Operasi Lapangan (`field_ops`) | `/admin/tracking` | `field_ops` | Existing |
+| SYSTEM | Pengaturan (`settings`) | `/settings` | any of `SETTINGS_HUB_LINKS` keys | Hub linking existing admin/analytics tools; **GAP:** no persisted app settings |
+| SYSTEM | Audit Log (`audit_logs`) | `/audit-logs` | none (admin only) | **GAP:** unavailable notice; no central audit store |
+
+- Admin tools removed from the sidebar (users, RBAC, order approval, prices, promotions, sales performance, drivers, analytics, data intelligence, operations, AI experiments) are reachable from `/settings`. `/supply-chain` and `/ai-actions` were dropped because no page exists (previously dead links).
+- Legacy routes: `/marketplace` → `/sales-channels` (`redirects()` in `next.config.js`, mirrored by `LEGACY_REDIRECTS`).
+- UI: SVG line icons (`components/NavIcon.tsx`), collapsible sidebar (`ddp_sidebar_collapsed` in localStorage), mobile drawer.
+- **GAP (not implemented, needs decisions):** Sales Channel entity/CRUD, POS checkout UI, stock ledger, central audit log, settings persistence, payment-method management, barcode label preview, thermal receipt/PDF output. See §39 for decisions.
 
 ## 7. Backend application
 

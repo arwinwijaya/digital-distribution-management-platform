@@ -1,0 +1,44 @@
+# 11 — Pending Runtime Verification Register
+
+Status: **In Progress**. This register lists verification steps this audit has identified as necessary but has **not executed**, together with the exact command, the evidence it would produce, and the environment safety precondition. Nothing in this file has been run. Execution requires explicit user approval and a confirmed-isolated environment; see the safety constraints restated at the bottom.
+
+## Backend automated tests (would raise relevant items from E2/E3 to E4 if run and passing)
+
+| # | Command | Target requirement(s) | Expected evidence if executed | Environment precondition |
+|---|---|---|---|---|
+| RV-01 | `cd apps/api && php artisan test --filter=PosCheckoutTest` | D1, D4, D5 (partial), S10 | Confirms cash checkout atomicity, stock decrement, technical-outlet assignment pass against the current codebase, not just by reading. | Isolated test DB (Laravel's `RefreshDatabase` trait manages its own transaction/rollback per test; still must not point at a shared/staging/production database connection). |
+| RV-02 | `cd apps/api && php artisan test --filter=PosNonCashCheckoutTest` | D6 | Confirms non-cash pre-write verification, exact-amount matching, reference uniqueness, and permission gating actually pass. | Same as RV-01. |
+| RV-03 | `cd apps/api && php artisan test --filter=PosRefundTest` | D7, D8 (partial) | Confirms full-refund-only, mandatory reason/reference, permission gate, immutability of original records, and idempotent replay actually pass. | Same as RV-01. |
+| RV-04 | `cd apps/api && php artisan test --filter=PosB2bIsolationTest` | D5 (B2B/POS split), S10 | Confirms POS orders are rejected from every B2B mutation path and excluded from generic list/pagination/count endpoints. | Same as RV-01. |
+| RV-05 | `cd apps/api && php artisan test --filter=PosBarcodeLookupTest` | S1, S13 | Confirms barcode/SKU/name lookup precedence, leading-zero preservation, purchasability filtering, and RBAC gating on the lookup endpoint. | Same as RV-01. |
+| RV-06 | `cd apps/api && php artisan test --filter=PosTechnicalOutletBoundaryTest` | D4 | Confirms the technical POS outlet is unreadable/unupdatable via ordinary outlet-management endpoints and cannot receive sales visits or sales-channel orders. | Same as RV-01. |
+| RV-07 | `cd apps/api && php artisan test --filter=PosDeliveryTest` | S-delivery (POS-2/POS-2A, not part of original D1–D8) | Not yet mapped in `06_POS_REQUIREMENT_RECONCILIATION.md`; file unread this session. Running it would also inform what to read next. | Same as RV-01. |
+| RV-08 | `cd apps/api && php artisan test --filter=PosTechnicalOutletTest` | D4 | File unread this session; command listed for completeness pending that read. | Same as RV-01. |
+| RV-09 | `cd apps/api && php artisan test --filter=PosTechnicalOutletMessagingTest` | D4 | File unread this session. | Same as RV-01. |
+| RV-10 | `cd apps/api && php artisan test --filter=RbacPosCatalogTest` | D2 | File unread this session in this continuation; would confirm the exact `kasir`/`kasir_*` menu-key catalog and permission counts. | Same as RV-01. |
+
+## PostgreSQL concurrency suite (requires a real PostgreSQL connection, not SQLite)
+
+| # | Command | Target requirement(s) | Expected evidence if executed | Environment precondition |
+|---|---|---|---|---|
+| RV-11 | `cd apps/api && php artisan test --filter=PosRefundConcurrencyTest` | D7 (race safety on double-refund), idempotency design noted in `06_POS_REQUIREMENT_RECONCILIATION.md` | Confirms the lock-order + retry + idempotency-replay pattern in `PosRefundService::refund()` actually prevents a double refund under real concurrent transactions. | **Must run against an isolated PostgreSQL instance** (per `PostgresConcurrencyFeatureCase.php` / `PostgresRaceProbe.php` support classes found in the test suite) — SQLite's locking semantics will not exercise this path meaningfully. Confirm the target DSN before running; do not point at any shared/staging/production PostgreSQL instance. |
+| RV-12 | `cd apps/api && php artisan test --filter=PosDeliveryConcurrencyTest` | Delivery/refund interaction concurrency (POS-2 scope) | Confirms concurrent delivery-status and refund operations do not corrupt stock or restock caps. | Same isolation requirement as RV-11. |
+
+## Frontend tests (not yet mapped to specific requirements pending further reading)
+
+| # | Command | Target requirement(s) | Expected evidence if executed | Environment precondition |
+|---|---|---|---|---|
+| RV-13 | `cd apps/web && npm test -- src/app/pos/page.test.tsx` | D7 (void-before-payment client behavior), general POS UI correctness | Confirms the cart/void/checkout UI logic in `page.tsx` behaves as read; file itself not yet read this session. | Standard local frontend test run (Jest/Vitest — exact runner not yet confirmed from `package.json` this session); no external environment needed for a unit/component test. |
+| RV-14 | `cd apps/web && npm test -- src/app/pos/noncash.test.tsx` | D6 (client-side) | Not yet read. | Same as RV-13. |
+| RV-15 | `cd apps/web && npm test -- src/app/pos/refund.test.tsx` | D7/D8 (client-side) | Not yet read. | Same as RV-13. |
+| RV-16 | `cd apps/web && npm test -- src/app/pos/delivery.test.tsx` | Delivery scope (client-side) | Not yet read. | Same as RV-13. |
+
+## Explicit exclusions from this register
+- **No `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `db:wipe`, destructive seed, or truncation command is listed here.** If any test above requires a fresh schema, the correct and safe approach is the project's standard isolated test database (as already configured for `RefreshDatabase`-based Feature tests), never a direct destructive command against an environment whose isolation has not been explicitly confirmed by the user.
+- The QA-4 isolated browser E2E harness (`000dedf`, most recent commit) is a candidate for real-browser (E5) verification of POS flows, but reconciling it against `docs/pocket/spec/2026-09-30-siklus-pemesanan-e2e/siklus-pemesanan-e2e.md` has not yet been done in this audit; no E2E command is listed here until that reconciliation identifies the correct, safe invocation.
+- Hardware-dependent scenarios (USB HID barcode scanner, camera, receipt printer) cannot be verified by any command in this register. They remain **Pending — Hardware Not Available** regardless of software test results.
+
+## Preconditions for execution, restated
+- Any execution of items in this register requires explicit user approval before running.
+- Confirm the active `.env`/DSN for `apps/api` resolves to an isolated, purpose-built, non-shared database before running RV-11/RV-12 in particular — concurrency tests are the highest-risk category in this list if accidentally pointed at a shared instance.
+- `POS_WRITES_ENABLED` must not be toggled in any shared environment as a side effect of test setup; the test files read this session set `config(['pos.writes_enabled' => true])` only within the test process's own config, which does not affect `.env` or any other process.

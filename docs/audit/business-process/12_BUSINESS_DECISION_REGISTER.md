@@ -1,0 +1,42 @@
+# 12 — Business Decision Register
+
+Status: **In Progress** (POS module complete; other modules not yet catalogued).
+
+Source of record for all entries below: `docs/pocket/spec/2026-11-29-kasir-pos-module/kasir-pos-spec.md`, read in full this session (lines 1–507). D1–D8 are recorded there as **approved decisions**; A1–A6 are recorded there as **assumptions** and are kept labeled as such per the audit mandate — they are not promoted to approved requirements in this register or anywhere else in this audit.
+
+## Approved decisions (D1–D8)
+
+| ID | Decision | Approval Evidence |
+|---|---|---|
+| D1 | Central operation is the seller: deduct global `products.stock_quantity`; no per-outlet inventory in this release. | `kasir-pos-spec.md`, approved 2026-11-29 |
+| D2 | Access through a new RBAC menu key `kasir` with granular sibling keys (`kasir_discount`, `kasir_verify`, `kasir_refund`, `kasir_settings`); no new role enum. | Same |
+| D3 | Buyer is walk-in by default or an existing outlet; no new customer entity; optional walk-in name/phone carried in POS metadata. | Same |
+| D4 | `orders.outlet_id` always points to one dedicated technical/seller POS outlet; the selected buyer outlet is recorded in separate POS metadata. | Same |
+| D5 | POS sales count exactly once in Total Sales and Payments (not receivables/credit), with an explicit B2B/POS source split. | Same |
+| D6 | A non-cash payment is not final until verified by an authorized checkout actor with a reference; no Order/Invoice/Payment or stock decrement occurs before verification; the verified amount must equal the server-computed total. | Same |
+| D7 | Void is only possible before payment; a full refund is possible only after payment, requires reason + reference + a dedicated permission + an audit record; partial refund is out of scope. | Same |
+| D8 | A full refund restates the original period's sales and payment reporting (removes the sale from the period it was made in, rather than posting a negative in the refund period); refund date/reason/reference remain permanently in audit history. | Same |
+
+## Reconciliation outcome at this checkpoint (see `06_POS_REQUIREMENT_RECONCILIATION.md` for full detail and evidence paths)
+
+| ID | Compliance status this session | Confidence basis |
+|---|---|---|
+| D1 | Implemented with historical verification evidence | `PosCheckoutService::run`, `StockLedgerService::mirror`; `PosCheckoutTest` (E3 — test read, not executed) |
+| D2 | Implemented with historical verification evidence | RBAC migration + route middleware; `RbacPosCatalogTest` (E3) |
+| D3 | **Partially implemented** | Walk-in/existing-outlet buyer resolution confirmed (`PosCheckoutService::resolveBuyer`); optional walk-in name/phone metadata field **not found** in `PosCheckoutRequest` validation rules read this session — see Gap in `09_GAP_ANALYSIS.md` |
+| D4 | Implemented with historical verification evidence | Field is named `pos_buyer_outlet_id` rather than the spec's illustrative `customer_outlet_id`; functionally equivalent (naming variance, not a functional gap). `PosCheckoutTest` (E3) |
+| D5 | Implemented with historical verification evidence | `AnalyticsService` source/seller exclusions; `PosCheckoutTest::test_pos_sales_count_in_dashboard_totals_but_never_as_a_customer_outlet` (E3). Receivables/credit non-entry is inferred from POS orders always being created with status `Paid` (E2, not directly test-confirmed in files read this session) |
+| D6 | Implemented with historical verification evidence | Pre-write validation confirmed directly in `PosCheckoutService::run` (E2); `PosNonCashCheckoutTest` is the most thorough POS test file read (E3) |
+| D7 | **Partially implemented / not independently verified** | Refund-after-payment confirmed (`PosRefundService`, `PosRefundTest`, E3). "Void before payment" has no dedicated backend endpoint found in this session's route/controller inventory — consistent with the spec's S3 (holds are not Orders, no backend persistence expected), but the frontend cart/hold implementation (`apps/web/src/app/pos/page.tsx`) has **not been read this session** to confirm void behavior exists and behaves as required |
+| D8 | Implemented with historical verification evidence | `AnalyticsService` original-period exclusion logic + `FinancialReportingDatesTest` (same-day, cross-year, midnight-boundary cases) (E3) |
+
+## Assumptions (A1–A6) — explicitly not approved requirements
+
+The spec itself labels these as assumptions, not user-confirmed decisions. They are recorded here only to prevent them from being silently promoted elsewhere in the audit; they are not used as compliance criteria.
+
+| ID | Assumption (as recorded in spec) | Status in this audit |
+|---|---|---|
+| A1–A6 | Role defaults, pricing/discount/tax assumptions, hold behavior/TTL, invoice numbering, POS status/analytics isolation details (exact text not re-transcribed here to avoid drift from the source) | Not promoted. Not used as a basis for any compliance verdict in `06_POS_REQUIREMENT_RECONCILIATION.md`. Flagged in `09_GAP_ANALYSIS.md` as **Undefined Requirement** items needing explicit business confirmation before they are treated as binding. |
+
+## Pending
+- Non-POS approved decisions (B2B order/credit/delivery/payment rules, RBAC-general matrix defaults, pre-pilot compatibility rules) are not yet catalogued in this register.

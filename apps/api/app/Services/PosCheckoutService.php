@@ -10,6 +10,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Outlet;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
+use App\Models\PosBuyerDetail;
 use App\Models\PosDeliveryDetail;
 use App\Models\PosRefund;
 use App\Models\Product;
@@ -54,7 +55,12 @@ class PosCheckoutService
         if ($nonCash) {
             $this->assertCanVerify($cashier, $method->code, $reference);
         }
-        $fingerprint = hash('sha256', json_encode([$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null, $method->code, $reference, $data['delivery'] ?? null]));
+        $parts = [$items, (string) $data['amount_received'], $data['fulfillment'], $data['buyer_outlet_id'] ?? null, $data['sales_channel_id'] ?? null, $method->code, $reference, $data['delivery'] ?? null];
+        // D3: walk-in identity is part of the request identity, but only when supplied so pre-existing keys still replay.
+        if ($walkIn = $this->walkInIdentity($data)) {
+            $parts[] = $walkIn;
+        }
+        $fingerprint = hash('sha256', json_encode($parts));
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
             try {
@@ -62,6 +68,12 @@ class PosCheckoutService
             } catch (QueryException $exception) {
                 $existing = Order::where('idempotency_key', $identity)->first();
                 if ($existing) {
+                    // A concurrent twin won the unique-key race. Replaying its receipt is only correct for an identical
+                    // request; a different payload under the same key is a conflict, exactly as in run().
+                    if ($existing->idempotency_payload_hash !== $fingerprint) {
+                        throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi sudah dipakai untuk transaksi lain.']);
+                    }
+
                     return ['receipt' => $this->receipt($existing), 'created' => false];
                 }
                 if ($attempt === 2) {
@@ -170,6 +182,10 @@ class PosCheckoutService
             'fulfillment_method' => $data['fulfillment'],
         ])->save();
 
+        if ($walkIn = $this->walkInIdentity($data)) {
+            PosBuyerDetail::create(['order_id' => $order->id, 'walk_in_name' => $walkIn['name'], 'walk_in_phone' => $walkIn['phone']]);
+        }
+
         if ($data['fulfillment'] === 'delivery') {
             $delivery = $data['delivery'];
             PosDeliveryDetail::create([
@@ -227,6 +243,8 @@ class PosCheckoutService
         $this->audit->record('pos.checkout', 'order', $order->id, [
             'order_id' => $order->order_id, 'invoice_number' => $invoice->invoice_number, 'total' => $total,
             'items' => count($lines), 'fulfillment' => $data['fulfillment'], 'channel' => $channel->code,
+            // Personal data (walk-in name/phone) is deliberately not copied into the audit payload.
+            'buyer_type' => $buyer ? 'outlet' : 'walk_in', 'walk_in_identity_captured' => $walkIn !== null,
             'payment_method' => $method->code, 'verification_reference' => $reference,
             'delivery_fee' => $this->fromCents($deliveryFeeCents), 'subtotal' => $this->fromCents($subtotalCents),
         ], 'success', $cashier->id);
@@ -253,7 +271,7 @@ class PosCheckoutService
             'invoice_status' => $invoice?->status,
             'paid_at' => $order->created_at?->toIso8601String(),
             'sales_channel' => $channel ? ['id' => $channel->id, 'code' => $channel->code, 'name' => $channel->name] : null,
-            'buyer' => $buyer ? ['id' => $buyer->id, 'name' => $buyer->name] : ['name' => 'Walk-in'],
+            'buyer' => $this->buyerSummary($order, $buyer),
             'fulfillment' => $order->fulfillment_method,
             'payment_method' => $payment?->payment_method ?? 'cash',
             'verification_reference' => $payment?->verification_reference,
@@ -308,6 +326,27 @@ class PosCheckoutService
         }
 
         return $buyer;
+    }
+
+    /** @return array{name: string, phone: string|null}|null Normalized optional walk-in identity, or null when none was given. */
+    private function walkInIdentity(array $data): ?array
+    {
+        $clean = fn (mixed $value): ?string => ($value = trim((string) $value)) === '' ? null : $value;
+        $name = $clean($data['walk_in_name'] ?? null);
+        $phone = $clean($data['walk_in_phone'] ?? null);
+
+        return $name === null && $phone === null ? null : ['name' => $name, 'phone' => $phone];
+    }
+
+    /** @return array<string, mixed> */
+    private function buyerSummary(Order $order, ?Outlet $buyer): array
+    {
+        if ($buyer) {
+            return ['id' => $buyer->id, 'name' => $buyer->name, 'type' => 'outlet'];
+        }
+        $detail = PosBuyerDetail::where('order_id', $order->id)->first();
+
+        return ['name' => $detail?->walk_in_name ?? 'Walk-in', 'phone' => $detail?->walk_in_phone, 'type' => 'walk_in'];
     }
 
     /** @return array<string, mixed>|null */

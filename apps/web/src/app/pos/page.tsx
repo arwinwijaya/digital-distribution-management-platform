@@ -7,7 +7,7 @@ import { newIdempotencyKey, rupiah } from '@/lib/admin-api';
 import { useAdminAccess } from '@/lib/use-admin-access';
 import {
   addToCart, cartTotalCents, loadPosHistory, loadPosOptions, loadReceipt, lookupProduct, refundTransaction, submitCheckout,
-  type PosHistoryRow, type PosOptions, type PosProduct, type Receipt, type RefundInput,
+  WALK_IN_PHONE_PATTERN, type PosHistoryRow, type PosOptions, type PosProduct, type Receipt, type RefundInput,
 } from './api';
 
 type Line = { product: PosProduct; quantity: number };
@@ -28,6 +28,9 @@ export default function PosPage() {
   const [cart, setCart] = useState<Line[]>([]);
   const [choices, setChoices] = useState<PosProduct[]>([]);
   const [buyerId, setBuyerId] = useState('');
+  // D3: optional walk-in identity, kept only in this form until checkout; never a customer record.
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
   const [channelId, setChannelId] = useState('');
   const [fulfillment, setFulfillment] = useState<'handover' | 'pickup' | 'delivery'>('handover');
   const [recipient, setRecipient] = useState('');
@@ -79,7 +82,9 @@ export default function PosPage() {
   const receivedCents = nonCash ? totalCents : Math.round(Number(received || 0) * 100);
   const changeCents = Math.max(0, receivedCents - totalCents);
   const writesBlocked = !options?.writes_enabled || !options?.seller_provisioned;
-  const canPay = canCheckout && !writesBlocked && cart.length > 0 && receivedCents >= totalCents && !busy && deliveryValid && (!nonCash || reference.trim().length > 0);
+  const isWalkIn = buyerId === '';
+  const walkInPhoneValid = !isWalkIn || walkInPhone.trim() === '' || WALK_IN_PHONE_PATTERN.test(walkInPhone.trim());
+  const canPay = canCheckout && !writesBlocked && cart.length > 0 && receivedCents >= totalCents && !busy && deliveryValid && walkInPhoneValid && (!nonCash || reference.trim().length > 0);
 
   async function scan(event: FormEvent) {
     event.preventDefault();
@@ -111,11 +116,13 @@ export default function PosPage() {
         fulfillment,
         delivery: isDelivery ? { recipient_name: recipient.trim(), phone: phone.trim(), address: address.trim(), notes: deliveryNotes.trim() || undefined } : undefined,
         buyer_outlet_id: buyerId ? Number(buyerId) : null,
+        walk_in_name: isWalkIn && walkInName.trim() ? walkInName.trim() : undefined,
+        walk_in_phone: isWalkIn && walkInPhone.trim() ? walkInPhone.trim() : undefined,
         sales_channel_id: channelId ? Number(channelId) : null,
         idempotency_key: attemptKey.current,
       });
       setReceipt(result);
-      setCart([]); setReceived(''); setReference(''); setBuyerId('');
+      setCart([]); setReceived(''); setReference(''); setBuyerId(''); setWalkInName(''); setWalkInPhone('');
       setRecipient(''); setPhone(''); setAddress(''); setDeliveryNotes(''); setFulfillment('handover');
       attemptKey.current = newIdempotencyKey();
       await refreshHistory(access.token);
@@ -190,6 +197,11 @@ export default function PosPage() {
                 <option value="">Walk-in (tanpa outlet)</option>
                 {options?.outlets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </Select>
+              {isWalkIn && <div className="space-y-2" data-testid="pos-walkin-form">
+                <Input label="Nama pembeli walk-in (opsional)" maxLength={120} value={walkInName} onChange={(e) => setWalkInName(e.target.value)} disabled={!canCheckout} data-testid="pos-walkin-name" />
+                <Input label="No. telepon walk-in (opsional)" maxLength={40} inputMode="tel" value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} disabled={!canCheckout} data-testid="pos-walkin-phone" error={walkInPhoneValid ? undefined : 'Gunakan angka, spasi, + ( ) - . (6–40 karakter).'} />
+                <p className="text-xs text-gray-500">Hanya dicatat pada transaksi ini; tidak membuat data pelanggan atau outlet. Struk hanya menampilkan nama.</p>
+              </div>}
               <Select label="Sales channel" value={channelId} onChange={(e) => setChannelId(e.target.value)} disabled={!canCheckout}>
                 {options?.sales_channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>

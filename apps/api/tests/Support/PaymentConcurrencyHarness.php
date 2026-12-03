@@ -173,6 +173,30 @@ final class PaymentConcurrencyHarness
     }
 
     /**
+     * Fixture for POS CHECKOUT races: a provisioned technical seller, one purchasable product and two admin cashiers.
+     * Payment methods and the POS sales channel come from the migrations, exactly as in production.
+     *
+     * @return array{product: Product, seller: Outlet, users: array<string, User>}
+     */
+    public function createPosCheckoutFixture(int $stock, string $price = '5000.00'): array
+    {
+        $users = [];
+        foreach (['cashier_a', 'cashier_b'] as $key) {
+            $user = User::factory()->make(['email' => 'pc-'.$key.'@example.test', 'password' => Hash::make('password123'), 'role' => 'admin']);
+            $this->save($user);
+            $users[$key] = $user;
+        }
+        $seller = Outlet::factory()->make(['is_active' => true]);
+        $this->save($seller);
+        DB::connection(self::CONNECTION)->table('outlets')->where('id', $seller->id)->update(['is_pos_seller' => true]);
+        DB::connection(self::CONNECTION)->table('pos_seller_outlets')->insert(['outlet_id' => $seller->id, 'created_at' => now(), 'updated_at' => now()]);
+        $product = Product::factory()->make(['stock_quantity' => $stock, 'price' => $price, 'is_active' => true]);
+        $this->save($product);
+
+        return ['product' => $product, 'seller' => $seller, 'users' => $users];
+    }
+
+    /**
      * A paid POS delivery sale (see createPosSaleFixture) with its delivery details and an assigned delivery.
      *
      * @return array{order: Order, item: OrderItem, product: Product, users: array<string, User>, delivery: Delivery}

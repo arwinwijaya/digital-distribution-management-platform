@@ -28,7 +28,8 @@ export type Receipt = {
   invoice_status: string | null;
   paid_at: string | null;
   sales_channel: { id: number; code: string; name: string } | null;
-  buyer: { id?: number; name: string };
+  /** `type: 'walk_in'` carries the optional captured name/phone (D3); `outlet` carries the existing outlet id. */
+  buyer: { id?: number; name: string; phone?: string | null; type?: 'walk_in' | 'outlet' };
   fulfillment: string;
   payment_method: string;
   verification_reference?: string | null;
@@ -64,9 +65,15 @@ export type CheckoutInput = {
   fulfillment: 'handover' | 'pickup' | 'delivery';
   delivery?: DeliveryDetailsInput;
   buyer_outlet_id?: number | null;
+  /** D3: optional walk-in identity; only valid when no outlet buyer is selected. */
+  walk_in_name?: string;
+  walk_in_phone?: string;
   sales_channel_id?: number | null;
   idempotency_key: string;
 };
+
+/** Mirrors the server's walk-in phone rule (digits, + ( ) - . and spaces, 6–40 chars) for early feedback; the server stays authoritative. */
+export const WALK_IN_PHONE_PATTERN = /^[0-9+()\-.\s]{6,40}$/;
 
 export const loadPosOptions = async (token: string): Promise<PosOptions> => dummy() ? dummyPosOptions() : (await adminGet<PosOptions>(token, '/pos/options')).data;
 

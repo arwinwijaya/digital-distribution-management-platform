@@ -28,6 +28,9 @@ class PosCheckoutRequest extends FormRequest
             'amount_received' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
             'fulfillment' => ['required', Rule::in(PosCheckoutService::FULFILLMENT)],
             'buyer_outlet_id' => ['nullable', 'integer', 'exists:outlets,id'],
+            // D3: optional walk-in identity, only meaningful when no existing outlet is the buyer. Stored as POS metadata.
+            'walk_in_name' => ['nullable', 'string', 'max:120', 'not_regex:/[\x00-\x1F\x7F<>]/u', 'prohibited_unless:buyer_outlet_id,null'],
+            'walk_in_phone' => ['nullable', 'string', 'min:6', 'max:40', 'regex:/^[0-9+()\-.\s]+$/', 'prohibited_unless:buyer_outlet_id,null'],
             'sales_channel_id' => ['nullable', 'integer', 'exists:sales_channels,id'],
             'idempotency_key' => ['required', 'string', 'max:64'],
             // POS-2: recipient details are required for delivery. A client fee is not accepted: the fee is server configuration.

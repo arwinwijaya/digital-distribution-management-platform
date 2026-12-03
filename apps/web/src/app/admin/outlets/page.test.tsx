@@ -49,6 +49,13 @@ const createResponse = {
   data: { id: 3, name: 'Outlet Baru', category: 'kafe', score: 0, is_active: true, territory_id: 1, created_at: '2026-09-20T08:00:00Z', updated_at: '2026-09-20T08:00:00Z' },
 };
 
+// The page's dependency graph (next/link, LoginForm, dummy guards...) measured ~5.4 s to import cold on a slow host,
+// which the first test would otherwise pay out of its own 5 s budget. Pay it here, with an explicit limit; a genuinely
+// broken import still fails loudly in this hook.
+beforeAll(async () => {
+  await import('@/app/admin/outlets/page');
+}, 60000);
+
 describe('admin outlets page', () => {
   let originalFetch: typeof fetch | undefined;
   let fetchMock: jest.Mock;

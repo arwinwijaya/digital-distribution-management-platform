@@ -20,6 +20,7 @@ import { nextDummyNumericId } from './mutations';
 import { dummyBarcode, getSimGraph, patchSimGraph, simAudit, simRefreshAggregates, simStockMove } from './sim-store';
 import { simChannels, simDeliveryFee, simMethods, simSettings } from './transport';
 import type { CheckoutInput, LookupResult, PosDeliveryInfo, PosHistoryRow, PosOptions, PosProduct, Receipt, RefundInput } from '@/app/pos/api';
+import { WALK_IN_PHONE_PATTERN } from '@/app/pos/api';
 import type { DriverChoice, PosDeliveryBoard, PosDeliveryRow, ReturnInput } from '@/app/delivery/posApi';
 
 type SimSale = { receipt: Receipt; key: string; hash: string };
@@ -151,15 +152,28 @@ export function dummyPosLookup(code: string): LookupResult {
   return { match: 'name', product: null, choices: matches.slice(0, 10), total: matches.length, truncated: matches.length > 10 };
 }
 
+/** D3: normalized optional walk-in identity (trimmed, blank = absent), mirroring the server. */
+function walkInIdentity(input: CheckoutInput): { name: string | null; phone: string | null } | null {
+  const name = (input.walk_in_name ?? '').trim() || null;
+  const phone = (input.walk_in_phone ?? '').trim() || null;
+  return name === null && phone === null ? null : { name, phone };
+}
+
 export function dummyPosCheckout(input: CheckoutInput): Receipt {
   const state = sim();
-  const hash = JSON.stringify([input.items, input.payment_method, input.amount_received, input.verification_reference ?? '', input.fulfillment, input.delivery ?? null]);
+  const walkIn = walkInIdentity(input);
+  const hashParts: unknown[] = [input.items, input.payment_method, input.amount_received, input.verification_reference ?? '', input.fulfillment, input.delivery ?? null];
+  if (walkIn) hashParts.push(walkIn);
+  const hash = JSON.stringify(hashParts);
   const replay = state.sales.find((sale) => sale.key === input.idempotency_key);
   if (replay) {
     if (replay.hash !== hash) throw new ApiError(422, 'Kunci idempotensi sudah dipakai dengan isi berbeda.');
     return replay.receipt;
   }
   if (input.items.length === 0) throw new ApiError(422, 'Keranjang kosong.');
+  if (walkIn && input.buyer_outlet_id) throw new ApiError(422, 'Data walk-in hanya boleh diisi bila pembeli bukan outlet terdaftar.');
+  if (walkIn && walkIn.name && (walkIn.name.length > 120 || /[\u0000-\u001F\u007F<>]/.test(walkIn.name))) throw new ApiError(422, 'Nama walk-in tidak valid.');
+  if (walkIn && walkIn.phone && !WALK_IN_PHONE_PATTERN.test(walkIn.phone)) throw new ApiError(422, 'No. telepon walk-in tidak valid.');
   const isDelivery = input.fulfillment === 'delivery';
   const details = input.delivery;
   if (isDelivery && (!details || details.recipient_name.trim().length < 2 || details.phone.trim().length < 6 || details.address.trim().length < 5)) {
@@ -203,7 +217,7 @@ export function dummyPosCheckout(input: CheckoutInput): Receipt {
   } : null;
   const receipt: Receipt = {
     order_id: `DUMMY-POS-${Math.abs(id)}`, order_pk: id, invoice_number: `DUMMY-INV-${Math.abs(id)}`, invoice_status: 'paid',
-    paid_at: new Date().toISOString(), sales_channel: { id: channel.id, code: channel.code, name: channel.name }, buyer: { name: 'Walk-in (simulasi)' }, fulfillment: input.fulfillment,
+    paid_at: new Date().toISOString(), sales_channel: { id: channel.id, code: channel.code, name: channel.name }, buyer: { name: walkIn?.name ?? 'Walk-in (simulasi)', phone: walkIn?.phone ?? null, type: 'walk_in' }, fulfillment: input.fulfillment,
     payment_method: input.payment_method, verification_reference: nonCash ? (input.verification_reference ?? '').trim() : null, refund: null,
     items: lines, subtotal: money(subtotalCents), delivery_fee: money(feeCents), delivery,
     total: money(totalCents), amount_received: money(receivedCents), change: money(Math.max(0, receivedCents - totalCents)),
@@ -212,7 +226,8 @@ export function dummyPosCheckout(input: CheckoutInput): Receipt {
   postToGraph(receipt);
   for (const line of lines) simStockMove(line.product_id, -line.quantity, 'pos_sale', { type: 'order', id }, `Penjualan POS ${receipt.order_id}`);
   simRefreshAggregates();
-  simAudit('pos.checkout', 'order', id, { order_id: receipt.order_id, total: receipt.total, fulfillment: input.fulfillment, payment_method: input.payment_method, delivery_fee: receipt.delivery_fee ?? '0.00' });
+  // Like the server, the simulated audit event never carries the walk-in name/phone.
+  simAudit('pos.checkout', 'order', id, { order_id: receipt.order_id, total: receipt.total, fulfillment: input.fulfillment, payment_method: input.payment_method, delivery_fee: receipt.delivery_fee ?? '0.00', buyer_type: 'walk_in', walk_in_identity_captured: walkIn !== null });
 
   return receipt;
 }

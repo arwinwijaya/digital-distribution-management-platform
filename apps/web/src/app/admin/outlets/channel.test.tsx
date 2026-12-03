@@ -37,6 +37,11 @@ afterEach(() => {
   useDummyStore.getState().reset();
 });
 
+// Cold import of the page graph (~5.4 s measured on a slow host) must not be charged to the first test's 5 s budget.
+beforeAll(async () => {
+  await import('@/app/admin/outlets/page');
+}, 60000);
+
 async function openEdit() {
   const { default: Page } = await import('@/app/admin/outlets/page');
   render(<Page />);

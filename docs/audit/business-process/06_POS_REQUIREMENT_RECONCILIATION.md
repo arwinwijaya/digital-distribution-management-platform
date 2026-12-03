@@ -23,11 +23,12 @@ Required POS compliance labels are used verbatim per the audit mandate.
 
 ## D3 — Walk-in default or existing outlet buyer; no new customer entity; optional walk-in name/phone metadata
 
-**Label: Partially implemented**
+**Label (updated 2026-12-03): Implemented, E4-verified on SQLite/Jest - see the 2026-12-03 note below. The original 'Partially implemented' finding is retained for history.**
 
 - Buyer resolution is confirmed: `PosCheckoutService::resolveBuyer(?int $outletId)` (`PosCheckoutService.php:300-311`) returns `null` for walk-in or an existing, non-technical `Outlet` — `Outlet::query()->nonTechnical()->find($outletId)`. No new customer entity/model is introduced; the receipt payload falls back to `['name' => 'Walk-in']` (`PosCheckoutService.php:256`).
 - **Gap:** `PosCheckoutRequest::rules()` (`apps/api/app/Http/Requests/PosCheckoutRequest.php:18-41`) has no `walk_in_name` / `walk_in_phone` (or equivalently named) field, and `PosCheckoutService::run()` never persists any such value. The spec's D3 decision explicitly calls for "optional walk-in name/phone carried in POS metadata." This field was not found in the checkout request, the order creation call, or the frontend buyer `<Select>` (`apps/web/src/app/pos/page.tsx:189-192`, which offers only "Walk-in (tanpa outlet)" or a known outlet — no free-text name/phone input at all).
 - This is recorded in `09_GAP_ANALYSIS.md` as a confirmed functional gap against an approved decision, not an unverified assumption (D3 itself, not A1–A6, is where this requirement lives).
+- **2026-12-03 remediation (G-POS-02):** walk-in name/phone is now captured end to end: `PosCheckoutRequest` (name <=120, no control chars/`<>`; phone 6-40 of digits/space/`+()-.`; both rejected together with an outlet buyer), `PosCheckoutService` (normalised; part of the idempotency fingerprint only when supplied, so pre-existing keys still replay), new additive 1:1 table `pos_buyer_details` (no customer entity; row only when supplied), receipt `buyer{name,phone,type}`, POS page inputs, and Dummy Mode with identical rules. Personal data is excluded from `orders`, history, the audit payload (`buyer_type`, `walk_in_identity_captured` only) and the printed receipt (name only). Evidence: `PosWalkInBuyerTest` 15/15, `pos/walkin.test.tsx` 4/4, `dummy/pos-walkin.test.ts` 5/5 (E4). Not verified: PostgreSQL, real browser (E5), business acceptance (E6). Open decision: retention/access policy (BD-03).
 
 ## D4 — `orders.outlet_id` is the technical POS outlet; buyer outlet in separate metadata
 

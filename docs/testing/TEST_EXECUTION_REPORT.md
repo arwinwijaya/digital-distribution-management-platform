@@ -1,0 +1,72 @@
+# Test Execution Report — remediation continuation 2026-12-03
+
+Evidence record for the business-process-compliance remediation. It reports only what was executed in this session; anything not listed under "Executed" has **no** new evidence. Evidence levels follow `docs/audit/business-process/05_REQUIREMENT_TRACEABILITY_MATRIX.md` (E4 = newly executed automated test; E5 = real-browser E2E; E6 = business acceptance). E4 is not a compliance score.
+
+## Authorization and environment
+
+- **Authorized scope (user answer, 2026-12-03):** PHPUnit on in-memory SQLite and Jest. **Not authorized:** PostgreSQL concurrency suite, QA-4 browser E2E.
+- Host: Windows 11, PHP 8.3.26, Node v24.22.1. Git baseline for runs B0/J0: `HEAD 239248001d015a0f416d7a735f067e2e357ad44c`, clean working tree (the audit baseline `000dedf` is one docs-only commit behind; no application code changed between them).
+- Backend isolation: `apps/api/phpunit.xml.dist` forces `DB_CONNECTION=sqlite`, `DB_DATABASE=:memory:` (`force="true"`), `APP_ENV=testing`, array cache/session/mail, sync queue. The operational `.env` (`DB_HOST=db`) is therefore not used by PHPUnit. A `TestDatabaseGuardTest` exists in the suite. POS writes were enabled only inside test processes via `config(['pos.writes_enabled' => true])`; `.env`/shared defaults unchanged (`POS_WRITES_ENABLED` stays off). No external payment/WhatsApp/courier provider is configured under test.
+- The Docker dev stack (api/db/nginx/queue/scheduler) and a `ddp-pgtest` container were running on the host and were **not** used or modified.
+- Jest note: the default `jest` run includes `apps/web/order-flow.test.js`, a real-HTTP order-flow suite that starts **its own** PHP built-in server on a free port with a temporary SQLite database (`APP_ENV=testing`); it does not touch the dev stack. It is not a browser E2E (no E5 evidence).
+
+## Executed
+
+| Run | Command (from) | Tree | Window (UTC+7) | Result |
+|---|---|---|---|---|
+| **B0** backend baseline | `php artisan test --filter='PosCheckoutTest\|PosNonCashCheckoutTest\|PosRefundTest\|PosB2bIsolationTest\|PosBarcodeLookupTest\|PosTechnicalOutletBoundaryTest\|PosDeliveryTest\|PosTechnicalOutletTest\|PosTechnicalOutletMessagingTest\|RbacPosCatalogTest\|PosFoundationTest\|FinancialReportingDatesTest\|TrustedProxyTest'` (`apps/api`) | HEAD `2392480`, clean | 09:30:37–09:41:42 | **128 passed, 921 assertions, 0 failed, 0 skipped**, 579.36 s, exit 0. All 13 classes reported `PASS`. 8 PHPUnit doc-comment-metadata deprecation WARNs in unrelated test files (`Phase9AdapterFallbackTest`, `FieldOpsIntegrationTest`, `TestDatabaseGuardTest`); they did not fail the run. |
+| **J0** Jest baseline | `npx jest --ci` (`apps/web`) | HEAD `2392480`, clean | 09:35:31–09:51:32 (overlapped B0 until 09:41:42) | 120 suites: **118 passed, 2 failed**; 953 tests: **945 passed, 8 failed**; 806.88 s. All POS/dummy/navigation/sidebar/delivery suites passed. Failures: `src/app/admin/outlets/page.test.tsx` (2 tests: a 5000 ms timeout and `Unable to find an element with the text: Warung Asri`) and `order-flow.test.js` (6 tests, `TimeoutError`; it overlapped the PHPUnit run (B0) and **has not been re-run in isolation**). |
+| RED | `php artisan test --filter=PosWalkInBuyerTest` before implementation | baseline + new test only | before implementation | 13 failed / 2 passed (the 2 passes were vacuous: unknown fields ignored; RBAC denial). |
+| **B1** backend post-change regression | same filter as B0 plus `PosWalkInBuyerTest` | working tree with D3 changes (uncommitted) | 10:25–10:42 | **143 passed, 997 assertions, 0 failed, 0 skipped**, 664.75 s, exit 0 (= 128 baseline + 15 new). |
+| **J1** Jest D3 + regression | `npx jest --ci src/app/pos src/dummy src/lib/navigation.test.ts src/components/Sidebar.test.tsx src/app/delivery src/app/admin/outlets` (`apps/web`) | working tree with D3 changes | started 10:44:04 | 31 suites: **29 passed, 2 failed**; 252 tests: **249 passed, 3 failed**; 249.83 s. New: `pos/walkin.test.tsx` 4/4, `dummy/pos-walkin.test.ts` 5/5. Failures: `outlets/page.test.tsx` (same 2 as J0) and `outlets/channel.test.tsx` (1 test, 5000 ms timeout; it passed in J0). The outlets files import nothing from the POS modules that were changed. |
+| Static | `npx tsc --noEmit` (`apps/web`); `vendor/bin/pint --test <touched PHP>` (`apps/api`) | working tree | — | tsc: no errors. Pint: pass (after normalising CRLF→LF on two files that my edit tooling had converted). |
+
+### Open failures (reported, not hidden) — see the Phase 2 addendum at the end for their later disposition
+
+- `outlets/page.test.tsx` (2) and `outlets/channel.test.tsx` (1): all three fail with test-level timeouts (`Exceeded timeout of 5000 ms`) or a text lookup that follows a slow render; the page test fails identically before and after my changes and in isolation. **Cause not confirmed** — slow cold import on a loaded host is the leading hypothesis but was not proven; the tests were not modified. Needs a re-run on an idle machine / CI.
+- `order-flow.test.js` (6): timeouts while the host was saturated; **not re-run alone** in this session.
+
+## Not executed (no new evidence)
+
+| Item | Status | Reason |
+|---|---|---|
+| RV-11 `PosRefundConcurrencyTest`, RV-12 `PosDeliveryConcurrencyTest` and the whole `Concurrency` suite on PostgreSQL | **BLOCKED** | Not authorized; `ddp-pgtest` (postgres:16-alpine, 127.0.0.1 only, no volumes, created 2026-12-01) has not been confirmed disposable by the user. SQLite cannot evidence lock behaviour. Gate G3 stays open. |
+| QA-4 browser E2E harness | **BLOCKED** | Not authorized; harness not yet read to confirm it spins its own stack. No E5 evidence. |
+| Full backend suite (`php artisan test` without a filter) | NOT RUN | Only the POS/reporting/RBAC/proxy classes above were run (~11 min for 143 tests on this host). Other modules have no new evidence. |
+| Security scans (composer/npm audit, image scan), performance baselines, backup restore test | NOT RUN | Out of authorized scope this session. |
+| Physical barcode scanner / printer | PENDING — hardware not available | Cannot be evidenced by software tests. |
+
+## Host observation
+
+PID 16444 (`grep.exe`, ~6,100 CPU-seconds, started 08:02 before this session) was still consuming roughly 60% of one core when sampled at 10:53 (CPU time rose from ~6,141 s to ~7,386 s during the session). It was not started by this session and was left untouched; it likely inflated test durations and may explain the timeout-style failures.
+
+## Phase 2 addendum (2026-12-03, after Checkpoints A and B)
+
+Supersedes the "Open failures" and the PostgreSQL / QA-4 rows of "Not executed" above **only where stated here**. Status vocabulary: PASSED / FAILED / SKIPPED / BLOCKED / FLAKY / NOT EXECUTED.
+
+### Isolated PostgreSQL (authorized by the user in Phase 2)
+
+- Environment: `ddp-pgtest` (postgres:16-alpine, bound to 127.0.0.1, tmpfs, no volumes) confirmed disposable by inspection; test DB `ddp_test` for parity runs, random `ddp_payment_race_<hex>` databases for concurrency runs (created and dropped by the harness). Credentials come from the environment and are not recorded here. POS writes were enabled only in child server processes of the harness.
+- **Real concurrent-transaction tests** (two PHP servers, one database): `phpunit -c phpunit.pgsql.xml --testsuite Concurrency`, window 11:58:05–12:03:46: **PASSED 24 tests, 130 assertions, 0 failures, 0 skipped.** Per class: `DeliveryConcurrencyTest` 1, `InvoiceConcurrencyTest` 1, `InvoiceReminderPostgresConcurrencyTest` 1, `OrderConcurrencyTest` 2, `PaymentConcurrencyTest` 1, `PaymentLifecycleConcurrencyTest` 9, **`PosDeliveryConcurrencyTest` 2 (RV-12)**, **`PosRefundConcurrencyTest` 2 (RV-11)**, `PrePilotConcurrencyCompatibilityTest` 3, `WhatsAppPostgresConcurrencyTest` 2.
+- **New** `PosCheckoutConcurrencyTest` (6 tests: last-units oversell, same-key race, same-key/different-payload race, duplicate non-cash reference, stock adjustment vs checkout, D3 walk-in race). First run: **FAILED 1 of 6** (`test_the_same_key_with_a_different_payload_is_never_replayed_as_the_other_request`). Defect fixed in `PosCheckoutService::checkout()`. After the fix: **PASSED 6/6, 58 assertions**, plus three repeat runs of a 3-test subset (31 assertions each, all passed). A later Pint-only reformat of this test file has not been re-run yet (**NOT EXECUTED since the reformat**).
+- **Ordinary PostgreSQL parity** (not concurrency): POS / reporting / RBAC classes, 136 tests, 979 assertions, 0 failures, **0 skipped** (`PosCheckoutTest` 8, `PosNonCashCheckoutTest` 10, `PosRefundTest` 10, `PosB2bIsolationTest` 13, `PosBarcodeLookupTest` 12, `PosDeliveryTest` 22, `PosFoundationTest` 2, `PosTechnicalOutletTest` 7, `PosTechnicalOutletMessagingTest` 6, `RbacPosCatalogTest` 2, `FinancialReportingDatesTest` 11) — this run was before `PosWalkInBuyerTest`, so D3 on PostgreSQL is evidenced by the migration check and the walk-in race test, not by that count. These counts are parity evidence and are **not** concurrency evidence.
+- D3 migration `2026_12_03_000002_create_pos_buyer_details` applied and its schema/constraints (unique `order_id`, FK, nullable name/phone) inspected on the isolated PostgreSQL.
+
+### Defect found by the new PostgreSQL race test
+
+Same idempotency key, different payload, two simultaneous requests: the loser hit the unique violation and was answered with a **200 replay of the other request's receipt**. The catch path now compares the payload fingerprint and returns a 422 idempotency conflict. No financial or stock data was wrong (one sale was created); the defect was a misleading response. Files: `apps/api/app/Services/PosCheckoutService.php`.
+
+### Jest (Checkpoint A)
+
+| Test | Isolated re-run | Result | Class of cause |
+|---|---|---|---|
+| `outlets/page.test.tsx` (2) | yes | PASSED | Cold dynamic import of the page graph (~5.4 s measured, 11.2 s under load) charged to the first test's 5 s budget; second test cascades. Fixed by a `beforeAll` warm-up import (60 s). No assertion or timeout change. |
+| `outlets/channel.test.tsx` (1) | yes | PASSED | Same. |
+| `order-flow.test.js` (6) | yes, alone (302 s) | PASSED 6/6 | Contention: the failing run overlapped the PHPUnit run. |
+| `products/page.test.tsx` (1, new in this effort) | yes (3 tests) | PASSED alone; **FLAKY** under a loaded full run | Single 5 s timeout inside a loaded run; to be re-checked in the final regression. |
+
+Not proven: why `npx` added 40–85 s while the host was slow (not reproduced under synthetic CPU or disk load). `node ../../node_modules/jest/bin/jest.js` avoids the wrapper.
+
+### Browser E2E (Checkpoint C)
+
+Status: **NOT EXECUTED.** The first QA-4 baseline run was stopped by Claude Code's memory-pressure guard (host ~4.4 GB free of 31.7 GB) before any result was produced. `j-pos-buyer.spec.ts` and `k-navigation.spec.ts` are written and unexecuted. Orphaned test-owned servers (ports 8091/3101) were identified by start time and command line and stopped; the run's temporary database was already gone. G4 stays PENDING.

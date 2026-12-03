@@ -40,3 +40,11 @@ The spec itself labels these as assumptions, not user-confirmed decisions. They 
 
 ## Pending
 - Non-POS approved decisions (B2B order/credit/delivery/payment rules, RBAC-general matrix defaults, pre-pilot compatibility rules) are not yet catalogued in this register.
+
+## Pending business decisions raised by the 2026-12-03 remediation (NOT approved - nothing below may be treated as a requirement)
+
+| ID | Decision needed | Owner | Why it is needed | Engineering default until decided |
+|---|---|---|---|---|
+| BD-01 | Approve (or reject) POS transaction discounts per spec S2/A2: nominal/percent, mandatory reason, `kasir_discount:edit`, half-up rounding, cap so the payable stays positive. | Business / finance owner | `kasir_discount` is provisioned but nothing enforces or uses it; discount pricing is currently an unapproved assumption. | No POS discount; `discount_amount` stays 0. |
+| BD-02 | Approve the non-cash reconciliation procedure for 'verified externally but checkout failed' (G-POS-04): a reconciliation record keyed by verification reference + correlation id, statuses (open / matched-to-retry / refunded-externally / written-off), who may resolve, and a duplicate-payment guard on retry. | Finance owner + operations | Today the system only writes an audit record saying funds may have been received and to reconcile manually; no refund is issued and none is fabricated. | Existing safe failure + audit record only; no automatic refunds, no schema change. |
+| BD-03 | Retention, access and anonymisation policy for walk-in name/phone (`pos_buyer_details`), including Indonesian personal-data-protection review with the legal owner. | Business + legal | D3 stores personal data; retention was not specified. | Data kept with the order (`restrictOnDelete`); visible only via the authorised POS receipt; excluded from history, audit and analytics. |

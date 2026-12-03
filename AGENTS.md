@@ -152,3 +152,16 @@ Every repository task completion report must include these sections, with concis
 - Update docs only when relevant facts are verified. Recheck linked paths, route/schema claims, Mermaid structure and risks; do not claim renderer validation unless one was run.
 - Apply the Graphify refresh rules in §4. Report code coverage and documentation freshness separately; a successful AST update does not prove semantic documentation sync.
 - Update Serena only for durable, non-obvious project guidance. Do not mass-rewrite stale memories or claim synchronization without tool evidence.
+
+## 14. Resource-Aware Engineering and Test Execution
+
+Details and recorded runs: `docs/testing/TEST_EXECUTION_REPORT.md`; isolated browser stack: `scripts/e2e-isolated.sh`. This section adds rules to §7 and §8; it does not replace them.
+
+- **Inspect before heavy runs.** Before PHPUnit-on-PostgreSQL, Jest, frontend builds, or browser E2E, check free memory, CPU, disk, Docker usage, and existing test/dev processes. Report sanitized figures; never print credentials or full command lines with secrets.
+- **Sequential by default.** On a memory-constrained workstation run one heavy workload at a time with a controlled worker count (browser E2E: headless, one worker first). Do not overlap PHPUnit, Jest, PG concurrency, builds, and E2E unless free resources were verified. Overlap is a known cause of spurious timeouts.
+- **Readiness first.** Confirm the database, backend (`/api/health`), and frontend answer before any browser scenario.
+- **Ownership and cleanup.** Record every process (PID, start time, ports), container, and temporary database a run creates. Clean up only those, after verifying identity (command line, parent, start time). Never terminate unrelated user processes or Docker services; if one looks abandoned, report evidence and ask. Preserve diagnostic artifacts before cleanup, and never drop `ddp_test`.
+- **Failures need a root cause.** Do not raise timeouts, weaken assertions, or skip tests to get green. Separate environment failures from application defects, and re-execute after a fix.
+- **Outcome vocabulary.** Report each result as PASSED, FAILED, SKIPPED, BLOCKED, FLAKY, or NOT EXECUTED. A stopped or unrun suite is NOT EXECUTED/BLOCKED, never PASSED.
+- **Checkpoints.** Keep the persistent checkpoint table in `docs/audit/business-process/13_REMEDIATION_BACKLOG.md` current. Before ending any session record outstanding work, active temporary resources, cleanup status, and the next executable action.
+- **Synchronization.** The AGENTS.md, `SYSTEM_DESIGN.md`, Graphify, Serena, and Pocket workflow in §4, §12, and §13 still applies in full.

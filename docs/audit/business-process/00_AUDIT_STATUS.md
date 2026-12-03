@@ -29,3 +29,11 @@ This tracker is the continuity anchor. If the session is interrupted, resume fro
 - Hardware acceptance (barcode scanner/printer) remains **Pending — Hardware Not Available**.
 - Actual staging/production load-balancer topology remains **unverified**; trusted-proxy findings (F-004) are repository-default findings only.
 - The approved POS refund reporting policy (D8: original-period restatement) was found implemented in source and tests; it was not reinterpreted.
+
+## Remediation continuation — 2026-12-03
+
+- Git: HEAD `239248001d015a0f416d7a735f067e2e357ad44c` (the audit-docs commit) is one **docs-only** commit after the documented baseline `000dedf…`; no application-code drift, so earlier source findings were not re-derived.
+- F-003 recovered from the originating audit prompt (see `09_GAP_ANALYSIS.md`). `13_REMEDIATION_BACKLOG.md` is the new traceable backlog and supersedes the 'Remediation Roadmap — Draft' row above.
+- Runtime verification executed within the user-authorized scope (SQLite + Jest): RV-01..RV-10 and RV-13..RV-16 now have **E4** evidence; RV-11/RV-12 and the QA-4 browser E2E remain **BLOCKED** (not authorized). See `docs/testing/TEST_EXECUTION_REPORT.md`.
+- G-POS-02 (D3 walk-in buyer metadata) implemented and E4-verified; G-POS-05 classified (discount specified, unimplemented, rules unapproved); G-POS-04 reconciliation procedure left as a proposal pending finance-owner approval. New pending decisions: BD-01, BD-02, BD-03 (`12_BUSINESS_DECISION_REGISTER.md`).
+- Not done in this continuation: non-POS module audit, Pocket `log.json` reconciliation (AGENTS.md forbids editing workflow state outside the supported procedure), PostgreSQL concurrency proof, browser E2E, security/performance/backup work. Changes are **uncommitted** in the working tree.

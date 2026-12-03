@@ -60,7 +60,8 @@ class PaymentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $isAdmin = $this->authorization->isAdmin($user);
+        // platform_owner is a superset of admin (FinanceAuthorizationService::isAdminOrOwner; worktree spec: /payments -> admin, finance, platform_owner).
+        $isAdmin = $this->authorization->isAdminOrOwner($user);
         $isFinance = $this->authorization->isFinance($user);
         $isOutlet = $this->authorization->hasCurrentRole($user, 'outlet');
         if (!$isAdmin && !$isFinance && !$isOutlet) {

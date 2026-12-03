@@ -27,9 +27,13 @@ class InventoryController extends Controller
         $limit = min(max((int) $request->query('limit', 25), 1), 100);
         $page = $query->paginate($limit);
 
+        // Product hides `barcode` from default serialization (it is not part of the B2B product contract). This admin-only
+        // ledger (rbac:admin_products:read) shows and searches by barcode, so expose it explicitly, as AdminProductListController does.
+        $items = $page->getCollection()->each->makeVisible('barcode')->values();
+
         return response()->json([
             'status' => 'success',
-            'data' => $page->items(),
+            'data' => $items,
             'meta' => ['page' => $page->currentPage(), 'limit' => $limit, 'total' => $page->total(), 'has_more' => $page->hasMorePages()],
         ]);
     }

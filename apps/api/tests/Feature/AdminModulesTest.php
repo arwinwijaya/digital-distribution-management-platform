@@ -91,6 +91,20 @@ class AdminModulesTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'stock.stock_in', 'entity_id' => (string) $product->id]);
     }
 
+    public function test_inventory_balances_expose_the_barcode_with_leading_zeros_to_authorized_roles_only(): void
+    {
+        $product = Product::factory()->create(['barcode' => '000123456', 'stock_quantity' => 3]);
+
+        // The Product model hides `barcode` from default serialization; the admin inventory ledger must expose it explicitly
+        // (its UI has a Barcode column and searches by it).
+        $this->as()->getJson('/api/admin/inventory?search=000123456')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $product->id)
+            ->assertJsonPath('data.0.barcode', '000123456');
+
+        $this->as('outlet')->getJson('/api/admin/inventory?search=000123456')->assertForbidden();
+    }
+
     public function test_product_admin_changes_are_audited_and_stock_edits_are_ledgered(): void
     {
         $created = $this->as()->postJson('/api/admin/products', ['name' => 'Teh', 'sku' => 'TEH-9', 'price' => 5000, 'stock_quantity' => 12])

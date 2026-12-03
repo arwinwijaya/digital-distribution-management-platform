@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { USERS, expectNoPageOverflow, signIn } from './helpers';
+import { ADMIN_NAVIGATION, resolveNavigationHref } from '../../src/lib/navigation';
+import { USERS, expectNoPageOverflow, signIn, signInWithToken, waitForMenu } from './helpers';
 
 /**
  * Approved sidebar contract (apps/web/src/lib/navigation.ts): 6 groups, 15 items, fixed order and labels.
@@ -28,7 +29,7 @@ test.describe('Sidebar contract in a real browser', () => {
   test('platform owner sees exactly 6 groups / 15 items in the approved order, with no duplicate Marketplace', async ({ page }) => {
     await signIn(page, USERS.owner);
     await expect(page).not.toHaveURL(/\/login/);
-    await page.locator('aside nav[aria-label="Menu utama"] a[data-menu-id]').first().waitFor();
+    await waitForMenu(page);
     const menu = await renderedMenu(page);
     expect(menu).toHaveLength(6);
     expect(menu.flatMap((g) => g.labels)).toHaveLength(15);
@@ -39,33 +40,19 @@ test.describe('Sidebar contract in a real browser', () => {
     await page.screenshot({ path: 'test-results/isolated-screens/sidebar-desktop-owner.png', fullPage: false });
   });
 
-  test('every sidebar link resolves to a real page (no 404, no redirect to login) and marks the active item', async ({ page }) => {
-    await signIn(page, USERS.owner);
-    await page.locator('aside nav[aria-label="Menu utama"] a[data-menu-id]').first().waitFor();
-    const hrefs = (await renderedMenu(page)).flatMap((g) => g.hrefs) as string[];
-    expect(new Set(hrefs).size, 'no duplicated destinations').toBe(15);
-    for (const href of hrefs) {
-      const response = await page.goto(href);
-      expect(response?.status(), href).toBeLessThan(400);
-      await expect(page, href).not.toHaveURL(/\/login/);
-      await expect(page.getByText(/404|This page could not be found/i), `${href} must not be a 404`).toHaveCount(0);
-      const current = page.locator('aside a[aria-current="page"]');
-      await expect(current, `${href} active item`).toHaveCount(1);
-    }
-  });
-
   test('legacy /marketplace redirects to /sales-channels and highlights Sales Channel', async ({ page }) => {
     await signIn(page, USERS.owner);
-    await page.locator('aside nav[aria-label="Menu utama"] a[data-menu-id]').first().waitFor();
+    await waitForMenu(page);
     await page.goto('/marketplace');
     await expect(page).toHaveURL(/\/sales-channels$/);
-    await expect(page.locator('aside a[aria-current="page"]')).toContainText('Sales Channel');
+    await waitForMenu(page);
+    await expect(page.locator('aside a[aria-current="page"]:visible')).toHaveText('Sales Channel');
   });
 
   test('an outlet user sees a role-limited menu that is a subset of the approved contract', async ({ page }) => {
     await signIn(page, USERS.outlet);
     await expect(page).not.toHaveURL(/\/login/);
-    await page.locator('aside nav[aria-label="Menu utama"] a[data-menu-id]').first().waitFor();
+    await waitForMenu(page);
     const labels = (await renderedMenu(page)).flatMap((g) => g.labels);
     const approved = GROUPS.flatMap(([, l]) => l);
     labels.forEach((l) => expect(approved).toContain(l));
@@ -76,21 +63,62 @@ test.describe('Sidebar contract in a real browser', () => {
 
   test('desktop and narrow viewports render the menu without horizontal page overflow', async ({ page }) => {
     await signIn(page, USERS.owner, '/dashboard');
-    await page.locator('aside nav[aria-label="Menu utama"] a[data-menu-id]').first().waitFor();
+    await waitForMenu(page);
     await expectNoPageOverflow(page);
     for (const [name, size] of [['tablet', { width: 820, height: 1000 }], ['mobile', { width: 390, height: 844 }]] as const) {
       await page.setViewportSize(size);
       await page.goto('/dashboard');
+      await waitForMenu(page);
       await expectNoPageOverflow(page);
       await page.screenshot({ path: `test-results/isolated-screens/sidebar-${name}.png` });
     }
   });
 });
 
+test.describe('Every approved sidebar destination (platform owner, real browser)', () => {
+  test('the contract has exactly 15 destinations', () => {
+    expect(ADMIN_NAVIGATION).toHaveLength(15);
+  });
+
+  for (const entry of ADMIN_NAVIGATION) {
+    const href = resolveNavigationHref(entry, 'platform_owner');
+    test(`${entry.label} -> ${href} resolves, is authorized and is marked active`, async ({ page }) => {
+      await signInWithToken(page, USERS.owner, href);
+      await waitForMenu(page);
+      await expect(page).not.toHaveURL(/\/login/);
+      await expect(page.getByText(/This page could not be found/i), `${href} must not be a 404`).toHaveCount(0);
+      const current = page.locator('aside a[aria-current="page"]:visible');
+      await expect(current, `${href} has exactly one active item`).toHaveCount(1);
+      await expect(current).toHaveText(entry.label);
+    });
+  }
+
+  test('browser back, forward and refresh keep the active item in step with the URL', async ({ page }) => {
+    await signInWithToken(page, USERS.owner, '/dashboard');
+    await waitForMenu(page);
+    await expect(page.locator('aside a[aria-current="page"]:visible')).toHaveText('Dasbor');
+    await page.locator('aside a[data-menu-id="products"]:visible').click();
+    await expect(page).toHaveURL(/\/products$/);
+    await expect(page.locator('aside a[aria-current="page"]:visible')).toHaveText('Produk');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.locator('aside a[aria-current="page"]:visible')).toHaveText('Dasbor');
+    await page.goForward();
+    await expect(page).toHaveURL(/\/products$/);
+    await page.reload();
+    await waitForMenu(page);
+    await expect(page.locator('aside a[aria-current="page"]:visible')).toHaveText('Produk');
+  });
+});
+
 test.describe('Unauthorized access', () => {
-  test('an unauthenticated visitor is sent to login for protected pages', async ({ page }) => {
+  test('an unauthenticated visitor gets a sign-in prompt and no protected data or navigation', async ({ page }) => {
     await page.goto('/audit-logs');
-    await expect(page.getByTestId('login-email')).toBeVisible();
+    await expect(page.getByText('Masuk terlebih dahulu untuk membuka Audit Log.')).toBeVisible();
+    await expect(page.locator('aside a[data-menu-id]'), 'no menu without a session').toHaveCount(0);
+    await expect(page.getByRole('table'), 'no audit data rendered').toHaveCount(0);
+    const status = await page.evaluate(async (api) => (await fetch(`${api}/admin/audit-logs`, { headers: { Accept: 'application/json' } })).status, process.env.E2E_API_URL as string);
+    expect(status, 'the API itself refuses a request without a token').toBe(401);
   });
 
   test('an outlet user cannot read admin APIs through the browser session', async ({ page }) => {

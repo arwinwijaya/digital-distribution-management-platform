@@ -106,6 +106,23 @@ class PaymentLifecycleTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'payment.verified', 'entity_id' => (string) $payment->id, 'user_id' => $checker->id]);
     }
 
+    public function test_platform_owner_can_list_payments_but_unrelated_roles_still_cannot(): void
+    {
+        // platform_owner is a superset of admin (worktree spec: /payments -> admin, finance, platform_owner; UAT-FIN-05).
+        [, $order] = $this->deliveredOrder();
+        $maker = User::factory()->admin()->create();
+        $payment = $this->submit($maker, $order, '100000.00')->assertCreated()->json('data');
+
+        $owner = User::factory()->platformOwner()->create();
+        $this->withHeaders($this->headers($owner))->getJson('/api/payments')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $payment['id']);
+
+        foreach (['sales', 'driver', 'supplier'] as $role) {
+            $this->withHeaders($this->headers(User::factory()->{$role}()->create()))->getJson('/api/payments')->assertForbidden();
+        }
+    }
+
     public function test_maker_cannot_verify_or_reject_their_own_submission(): void
     {
         [, $order] = $this->deliveredOrder();

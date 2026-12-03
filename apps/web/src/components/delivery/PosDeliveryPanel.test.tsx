@@ -86,6 +86,26 @@ describe('POS delivery dispatcher panel (live API)', () => {
     expect(JSON.parse(post![1].body)).toEqual({ order_id: 5, driver_id: 21 });
   });
 
+  it('shows ONE row when the two reads straddle an assignment (order in the waiting queue AND already assigned)', async () => {
+    // GET /deliveries/pos-pending and GET /deliveries are separate reads. If a load overlaps the assignment, the order can be
+    // in the pending answer (taken just before the commit) and in the deliveries answer (taken just after). The assigned
+    // delivery is the truth; the same order must never be listed twice (it also shares one React key).
+    const posDelivery = { status: 'assigned', recipient_name: 'Ibu Sari', phone: '081', address: 'Jl. Melati 5', notes: null, driver: { id: 21, name: 'Budi' }, failure_reason: null, refunded: false, return: null };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/deliveries/pos-pending')) return ok({ data: { orders: [{ id: 5, order_id: 'ORD-5', total_amount: '45000.00', recipient_name: 'Ibu Sari', phone: '081', address: 'Jl. Melati 5', notes: null }], drivers: [{ id: 21, name: 'Budi' }] } });
+      if (url.endsWith('/deliveries')) return ok({ data: [{ id: 9, order_id: 5, driver_id: 21, status: 'assigned', order: { source: 'pos', order_id: 'ORD-5', total_amount: '45000.00', items: [], pos_delivery: posDelivery } }] });
+      return ok({}, 404);
+    });
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(<PosDeliveryPanel token="t" />);
+
+    await screen.findByTestId('pos-delivery-row-5');
+    expect(screen.getAllByTestId('pos-delivery-row-5')).toHaveLength(1);
+    expect(screen.getByTestId('pos-delivery-state-5')).toHaveTextContent('Driver ditugaskan');
+    expect(errors.mock.calls.some(([message]) => String(message).includes('same key'))).toBe(false);
+    errors.mockRestore();
+  });
+
   it('hides itself for users who are not dispatchers (403)', async () => {
     fetchMock.mockImplementation(async () => ok({ message: 'Unauthorized.' }, 403));
     render(<PosDeliveryPanel token="t" />);

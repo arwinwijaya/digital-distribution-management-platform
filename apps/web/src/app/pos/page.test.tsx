@@ -135,11 +135,12 @@ describe('POS page', () => {
     expect(screen.getByLabelText(/Barcode \/ SKU/)).toBeDisabled();
   });
 
-  it('does no network at all in Dummy Mode', async () => {
+  it('is simulated in Dummy Mode: the cashier renders and no live API call is made (SYSTEM_DESIGN DM-2)', async () => {
     mockApi();
     useDummyStore.getState().toggle();
     render(<PosPage />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Mode Dummy aktif');
+    expect(await screen.findByLabelText(/Barcode \/ SKU/)).toBeInTheDocument();
+    expect(screen.queryByText(/Mode Dummy aktif/)).not.toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 });

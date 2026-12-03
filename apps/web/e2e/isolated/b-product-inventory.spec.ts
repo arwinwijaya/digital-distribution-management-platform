@@ -50,6 +50,6 @@ test.describe('Scenarios B and C - product, barcode, inventory', () => {
 
     // The audit log records the stock movement.
     await page.goto('/audit-logs');
-    await expect(page.getByText('stock.movement').first()).toBeVisible();
+    await expect(page.getByText('stock.stock_in').first()).toBeVisible();
   });
 });

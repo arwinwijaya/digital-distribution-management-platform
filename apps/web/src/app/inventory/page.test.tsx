@@ -60,7 +60,7 @@ describe('Persediaan page', () => {
     expect(typeof post?.body?.idempotency_key).toBe('string');
   });
 
-  it('offers no write controls with read-only access and none at all in Dummy Mode', async () => {
+  it('offers no write controls with read-only access, and is simulated (no live API call) in Dummy Mode', async () => {
     useRbacStore.getState().hydrateFromMe({ ...getDummyMatrix('admin'), admin_products: 'read' }, 'admin');
     mockApi();
     render(<InventoryPage />);
@@ -71,7 +71,8 @@ describe('Persediaan page', () => {
     calls = [];
     useDummyStore.getState().toggle();
     render(<InventoryPage />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Mode Dummy aktif');
+    expect(await screen.findByRole('heading', { name: /Persediaan/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Mode Dummy aktif/)).not.toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 

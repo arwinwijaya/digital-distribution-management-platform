@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { API, USERS, expectNoPageOverflow, signIn } from './helpers';
+import { API, USERS, appAlert, expectNoPageOverflow, signIn, waitForPageSettled } from './helpers';
 
 test.describe('Scenario I - Dummy Mode isolation (browser-level request monitoring)', () => {
   test('simulated POS, inventory and audit work with zero API requests; reset; nothing leaks into Live Mode', async ({ page }) => {
@@ -57,7 +57,7 @@ test.describe('Scenario J - errors and recovery', () => {
     await page.getByLabel(/Uang diterima/).fill('100000');
     await page.route('**/pos/checkout', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Server error' }) }));
     await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
-    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(appAlert(page)).toBeVisible();
     await expect(page.getByText('Teh Botol E2E').first()).toBeVisible();
     await page.unroute('**/pos/checkout');
     await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
@@ -82,7 +82,7 @@ test.describe('Responsive - no page-level horizontal overflow on key pages', () 
       await expectNoPageOverflow(page);
       for (const path of ['/inventory', '/delivery', '/payments', '/audit-logs']) {
         await page.goto(path);
-        await page.waitForLoadState('networkidle');
+        await waitForPageSettled(page);
         await expectNoPageOverflow(page);
       }
       await page.screenshot({ path: `test-results/visual/pos-${viewport.width}.png`, fullPage: true }).catch(() => undefined);

@@ -76,7 +76,7 @@ test.describe.serial('D3 - POS buyer identity (walk-in metadata and outlet buyer
     await scan(page, 'E2E-TEH');
     await expect(page.getByText('Teh Botol E2E').first()).toBeVisible();
     await page.getByTestId('pos-walkin-name').fill('Seharusnya Tidak Tersimpan');
-    await page.getByLabel('Pembeli').selectOption({ index: 1 });
+    await page.getByLabel('Pembeli', { exact: true }).selectOption({ index: 1 });
     await expect(page.getByTestId('pos-walkin-form')).toHaveCount(0);
     await page.getByLabel(/Uang diterima/).fill('100000');
     await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();

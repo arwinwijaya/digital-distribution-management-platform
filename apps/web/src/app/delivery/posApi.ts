@@ -58,7 +58,10 @@ export async function loadPosDeliveryBoard(token: string): Promise<PosDeliveryBo
         return: info.return,
       };
     });
-  return { rows: [...awaiting, ...assigned], drivers: pending.data.drivers };
+  // The two reads are separate requests: if they straddle an assignment, the same order can be in both answers. The
+  // assigned delivery is the truth, so it replaces the waiting entry (rows are keyed by order).
+  const assignedOrders = new Set(assigned.map((row) => row.order_pk));
+  return { rows: [...awaiting.filter((row) => !assignedOrders.has(row.order_pk)), ...assigned], drivers: pending.data.drivers };
 }
 
 export async function assignPosDriver(token: string, orderPk: number, driverId: number): Promise<void> {

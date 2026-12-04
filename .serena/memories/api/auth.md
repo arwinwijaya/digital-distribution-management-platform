@@ -18,5 +18,5 @@
 
 ## Authorization
 - `FinanceAuthorizationService` is the single role gate: `isAdmin`, `isPlatformOwner`, `isFinance`, `isAdminOrOwner`, `assertAdmin`, `assertAdminOrOwner`, `assertPlatformOwner`, `assertFinance`. It re-reads the user from DB (so it reflects current `is_active`/role, not the token).
-- `platform_owner` is a superset of `admin`. Admin endpoints must use `assertAdminOrOwner`.
+- `platform_owner` is NOT a blanket superset of `admin` (BD-07): reads `assertAdminOrOwner` behind the matrix, writes `assertCanManage(user, menu)` needing `edit`. See `mem:api/authorization_and_ledger`.
 - `UserPolicy` (constructed with `FinanceAuthorizationService`) registered in `AppServiceProvider`.

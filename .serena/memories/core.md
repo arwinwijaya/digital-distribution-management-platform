@@ -13,7 +13,7 @@ Two apps + one (currently unused) shared package, orchestrated by a single docke
 
 ## Project-wide invariants
 - Auth is **JWT (`tymon/jwt-auth`)** via the `api` guard, NOT Sanctum cookie sessions. `EnsureFrontendRequestsAreStateful` is deliberately excluded from the `api` middleware group; `SANCTUM_STATEFUL_DOMAINS=""`. Re-adding it injects CSRF into `/api/*` and breaks login with 419.
-- Roles are a plain `users.role` enum: `admin|supplier|outlet|sales|driver|finance|platform_owner`. `platform_owner` is a **superset of admin** — every admin endpoint must also grant platform_owner. Central gate: `FinanceAuthorizationService`.
+- Roles are a plain `users.role` enum: `admin|supplier|outlet|sales|driver|finance|platform_owner`. `platform_owner` is NOT a blanket superset of admin (BD-07, 2026-12-04): reads pass `isAdminOrOwner` behind the RBAC matrix; writes need `edit` on the governing menu. See `mem:api/authorization_and_ledger`. Central gate: `FinanceAuthorizationService`.
 - All business logic lives in `app/Services/*` (43 services); controllers are thin and validate via FormRequests. Correctness under concurrency relies on `DB::transaction` + `lockForUpdate` (orders, credit, invoices, payments).
 - API responses are `{status:'success', data:...}` or `{status:'error', message|code}`. Every response carries `X-Correlation-ID` (AttachCorrelationId).
 - Frontend stores auth in `localStorage` (`ddp_token`, `ddp_role`) and talks to the API only via browser `fetch` with `Authorization: Bearer`.

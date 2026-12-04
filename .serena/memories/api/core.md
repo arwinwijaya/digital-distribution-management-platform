@@ -34,3 +34,4 @@ Laravel 11 JSON API. Top-level map; deeper notes in the referenced memories.
 - Duplicate/alias routes exist: `/orders` vs `/admin/orders`, `/finance/reminders` vs `/reminders`, payment-terms POST+PUT+GET.
 
 See `mem:api/pos` for POS invariants, `mem:api/domain` for controllers/services/models, `mem:api/auth` for auth+middleware, `mem:api/request_flow` for the end-to-end path.
+- Owner/admin authorization (`canManage`), B2B cancellation ledger compensation, audit immutability, lock-order contract: `mem:api/authorization_and_ledger`.

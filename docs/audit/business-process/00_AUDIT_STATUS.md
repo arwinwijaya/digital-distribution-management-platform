@@ -55,3 +55,13 @@ This tracker is the continuity anchor. If the session is interrupted, resume fro
 - **Resolved:** BD-04 / C1-RBAC-01 (owner invoice access), request timeout on `/auth/me`, opt-in rate-limit categories with CORS-exposed `Retry-After`.
 - **Still open / separate statuses:** E6 business UAT, production performance (BD-06 budgets unverified), deployment readiness (OPcache and proxy topology), BD-01/02/03/05, Pocket reconciliation (the supported `pocketto-pi` lifecycle requires an independent review step and an npx download; not executed and `log.json` untouched).
 - **Checkpoint D:** see `13_REMEDIATION_BACKLOG.md`.
+
+## Phase 5 update - 2026-12-04: final regression, independent review and Checkpoint F package
+
+- **Baseline:** executable content of `af59c52`; commits `31a7a12`, `96362a6`, `fa051ed` after it are documentation / knowledge-memory only (verified with `git diff --name-only`). The regression ran sequentially on `31a7a12` (phases 1-7), `96362a6` (E2E) and `fa051ed` (SQLite rerun); not all on one hash. Nothing was pushed.
+- **Results (details and durations in `docs/testing/TEST_EXECUTION_REPORT.md`, Phase 5):** PostgreSQL parity 1075 tests and Concurrency 32 tests, 0 skipped; Jest 125 suites / 1002 tests; tsc and build passed; backup/restore drill passed on the disposable container; E2E 43/43; ESLint NOT CONFIGURED.
+- **Open finding:** the first SQLite run failed once (`OrderConcurrencyTest::test_concurrent_admin_approvals_append_one_confirmed_history`, "database is locked"). It is recorded as an intermittent, unreproduced SQLite harness failure with the original log preserved; a full rerun passed (1110 tests, 0 failures). Whether SQLite is a supported runtime is an open question for the release owner.
+- **Independent business-process review:** `independent-review/00..10` (read-only; no code changed). 0 P0, 6 P1. Recommendation: CONDITIONAL GO FOR UAT on an isolated environment; NOT production approval. BD-13..BD-24 are PROPOSED only.
+- **Checkpoint F:** package prepared in `docs/release/CHECKPOINT_F_RELEASE_CANDIDATE_UAT.md` (UAT matrix in `independent-review/09`; hardware HW-01..04 BLOCKED).
+- **Separate statuses:** functional verification PASSED with the recorded SQLite exception; security repository-level only; performance local baseline only (production NOT VERIFIED); operational readiness partial (BD-09); Business UAT NOT EXECUTED; hardware BLOCKED; production deployment approval NOT GRANTED.
+- **Unchanged:** BD-01 deferred; BD-02/03/05/06 and BD-09..BD-12 pending; Pocket `log.json` untouched (reconciliation still requires the supported `pocketto-pi` lifecycle with an independent review).

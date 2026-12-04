@@ -109,3 +109,7 @@ BD-09 backup RPO/RTO/retention and off-host target; BD-10 Laravel 11 to 12/13 up
 
 ### Statuses kept separate
 Repository/local-runtime hardening: see above. **E6 business UAT: NOT EXECUTED. Production performance: NOT VERIFIED. Deployment readiness: NOT ASSESSED for production** (proxy topology, TLS, OPcache and php-fpm settings, secrets management, scheduled backups and monitoring need infrastructure confirmation).
+
+## Independent business-process review (2026-12-04) - recommendations, not approved work
+
+The read-only review in `independent-review/` (docs 00-10) found 0 P0, 6 P1, 24 P2 and 33 P3 entries (`03_BUSINESS_PROCESS_GAP_ANALYSIS.md`). The proposed order of work is `08_PROCESS_OPTIMIZATION_ROADMAP.md` (immediate actions 1-10, owner-dependent items 11-15, pre-release 16-22, post-release 23-28, long term 29-33). Nothing in it is approved, scheduled or implemented, and no application code, schema, RBAC or test was changed by the review. The P1 items are C-01, C-02, A-08, A-13, R-SALES-01 and R-SALES-03. New decision candidates BD-13..BD-24 are listed as PROPOSED in `12_BUSINESS_DECISION_REGISTER.md`. Release candidate package: `docs/release/CHECKPOINT_F_RELEASE_CANDIDATE_UAT.md`.

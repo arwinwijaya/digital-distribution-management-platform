@@ -90,3 +90,22 @@ The spec itself labels these as assumptions, not user-confirmed decisions. They 
 | **BD-10** | Upgrade `laravel/framework` 11.56.1 to a supported major (12.x/13.x) to clear 27 remaining advisories. | A compatibility and regression project with scheduling impact; not a patch. | Plan as its own checkpoint with the existing PostgreSQL parity and concurrency suites as the safety net. | PENDING |
 | **BD-11** | Web CSP (report-only first, then enforce) and HSTS after TLS termination is confirmed; whether to move the JWT from browser storage to an httpOnly cookie. | Changes the browser contract and the CSRF model; HSTS is hard to undo. | Report-only CSP first; HSTS only after the final TLS topology is verified. | PENDING |
 | **BD-12** | Make deployment depend on the CI quality gate (`deploy-vps.yml` currently has no gate; ADR-006 PROPOSED). | Changes the release process. | Require the `ci.yml` jobs before `deploy-vps.yml` runs, after the first successful CI run on GitHub. | PENDING |
+
+## Candidates from the independent business-process review (2026-12-04) - PROPOSED, NOT APPROVED
+
+Source: `independent-review/07_BUSINESS_DECISION_RECOMMENDATIONS.md` (full rationale, trade-offs and consequences). Each recommendation is a proposal for the business owner; none is a decision until the owner records one. Existing statuses (BD-01 deferred; BD-02/03/05/06 and BD-09..BD-12 pending) are unchanged.
+
+| ID | Question for the owner | Proposed answer | Findings | Blocks UAT / production | Status |
+|---|---|---|---|---|---|
+| **BD-13** | Meaning of "inactive outlet" and outlet registration governance. | Inactive outlets cannot place new orders; history and open invoices stay visible and payable; registration approval is an owner choice. | A-08 (P1), A-09 | Guard: yes / R | PROPOSED |
+| **BD-14** | Default credit, credit hold, payment-term audit. | New outlet gets no credit until set; approval shows exposure; hold when invoices are N days overdue. | A-13 (P1), A-14, A-10, A-19 | Display: no, default: yes if credit is in UAT / R | PROPOSED |
+| **BD-15** | B2B fulfillment completion: failed delivery, pickup, returns, outlet self-cancel. | One more attempt or cancel with warehouse confirmation (reuses BD-08); pickup if it is a real process; returns deferred (BD-21). | C-01 (P1), C-02 (P1), C-13, C-15, C-09, C-07 | Yes for failed delivery / R | PROPOSED |
+| **BD-16** | Sales/receivable recognition and payment-term basis. | Sales at approval (B2B) and checkout (POS); receivable = unpaid invoice balance; term starts at delivery. | K1, K3 | No / N, R if the dashboard drives decisions | PROPOSED |
+| **BD-17** | Reservation versus deduction; expiry of unapproved orders. | Keep deduct-at-creation; add visibility and an aged-order alert. | C-03, C-12 | No / N | PROPOSED |
+| **BD-18** | Manual stock adjustment controls and stocktake. | Reason codes, threshold approval, ledger-only changes, reconciliation report now, stocktake later. | C-10, C-11, A-03 | No / N | PROPOSED |
+| **BD-19** | POS separation of duties (does not reopen D6/D7). | Cashier preset, supervisor approval for refunds/attestation above a threshold, daily report. | B-04 | No / N with written acceptance | PROPOSED |
+| **BD-20** | POS invoices on the B2B invoice surface. | B2B invoice list and metrics show B2B only. | K2 (B-01, B-02, A-17) | No / N | PROPOSED |
+| **BD-21** | Accounts-receivable adjustments and reconciliation. | Defer until finance defines credit note, write-off, overpayment, advance payment and close procedure. | B-12, B-08, C-13 | No / N | PROPOSED (deferral) |
+| **BD-22** | Sales-to-territory model and visits. | One territory per rep; visits must reference an outlet; completion via check-out. | R-SALES-01 (P1), R-SALES-03 (P1), R-SALES-04/05 | Yes if Sales is in UAT scope / R if Sales ships | PROPOSED |
+| **BD-23** | Approval for SoD-critical RBAC cells; critical audit-write failure handling. | Owner-only or owner-approved changes to verification/refund/matrix permissions; monitor `audit_log_write_failed`. | R-RBAC-02, R-AUD-02 | No / N | PROPOSED |
+| **BD-24** | Naming and purpose (channel vs marketplace, Worktree, Operasi Lapangan, company identity, suppliers). | Labels and small frontend changes; no new menu, no regrouping. | A-01, A-07, R-WT-01, R-FO-01, R-SET-02 | No / N | PROPOSED |

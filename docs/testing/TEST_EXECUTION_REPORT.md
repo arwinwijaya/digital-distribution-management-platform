@@ -144,3 +144,70 @@ Manifest and reports: `apps/web/test-results/e2e-runs/f86485b1/` (git-ignored).
 
 ### What this run does not establish
 The browser E2E suite does not drive the new owner write actions or the cancellation flow; those are covered at API level (SQLite and PostgreSQL). Business UAT (E6), hardware, production-size performance, deployment OPcache/proxy topology, security scanning, backup/restore remain NOT EXECUTED here (Checkpoint E tracks them).
+
+
+## Phase 5 - Final regression and release-baseline certification (2026-12-04, times UTC+7)
+
+**Revision statement (read before the table).** The executable content (everything outside `docs/`, `.serena/` and `apps/web/AGENTS.md`) last changed at `af59c52`. The three later commits (`31a7a12`, `96362a6`, `fa051ed`) are documentation / knowledge-memory only; this was verified with `git diff --name-only af59c52 HEAD` (empty after excluding those paths). The phases below ran **sequentially**, but **not all on the same commit hash**; each row names the HEAD it ran on. Because the executable content is identical, the results apply to the same code, but no row claims a single SHA for the whole regression. Nothing was pushed.
+
+| Phase | HEAD at run | Window | Duration | Result | Exit |
+|---|---|---|---|---|---|
+| 1 SQLite PHPUnit (original run) | `31a7a12`, clean | 12:54:28-13:12:22 | 17:52 | **FAILED**: 1110 tests, 7303 assertions, **1 failure**, 28 skipped, 8 deprecations | 1 |
+| 2 PostgreSQL parity (`Unit,Feature`) | `31a7a12` | 13:12:22-13:40:19 | 27:56 | **PASSED** 1075 tests, 7260 assertions, **0 skipped**, 8 deprecations | 0 |
+| 3 PostgreSQL `Concurrency` | `31a7a12` | 13:40:19-13:45:33 | 5:13 | **PASSED** 32 tests, 198 assertions, **0 skipped** | 0 |
+| 4 Jest full | `31a7a12` | 13:45:33-13:50:58 | 321 s | **PASSED** 125 suites, 1002 tests | 0 |
+| 5 `tsc --noEmit` | `31a7a12` | 13:50:58-13:51:52 | ~54 s | **PASSED** | 0 |
+| 6 `next build` | `31a7a12` | 13:51:52-13:52:55 | ~63 s | **PASSED** | 0 |
+| 7 Backup/restore drill | `31a7a12` | 13:52:55-13:59:36 | 6:41 (incl. seed and cleanup) | **PASSED** (see below) | 0 |
+| 8 Browser E2E (isolated stack) | `96362a6` (executable-equivalent) | ended 14:09:44 | ~10 min incl. stack start | **PASSED 43/43**, run `c5fe2786`, rc 0 | 0 |
+| 9 SQLite PHPUnit (full rerun) | `fa051ed`, `dirty=0` | 15:22:12-15:38:39 | 16:25 | **PASSED**: 1110 tests, 7305 assertions, **0 failures**, 28 skipped, 8 deprecations | 0 |
+| ESLint | - | - | - | **NOT EXECUTED: not configured** (`npm run lint` is `tsc --noEmit`) | - |
+
+Phase 8 note: the E2E run happened while HEAD was `96362a6`; its manifest records that commit. Phases 1-7 ran on `31a7a12`, Phase 8 on `96362a6`, Phase 9 on `fa051ed`.
+
+### The SQLite failure (Phase 1) - classified INTERMITTENT, UNREPRODUCED, root cause NOT PROVEN
+
+- Failing test: `OrderConcurrencyTest::test_concurrent_admin_approvals_append_one_confirmed_history`. One of two concurrent admin approvals received HTTP 500; the logged cause was SQLite `database is locked` (an immediate BUSY from two `php -S` servers sharing one file-backed database, which is how the SQLite race harness `SqliteHttpRaceCase` works).
+- The original log is preserved unchanged: `r5-sqlite.FAILED-original.log` (scratchpad; not edited, not overwritten).
+- Targeted reruns: 6/6 isolated passes of that test and 4/4 passes of its class, plus the PostgreSQL runs, the authoritative engine for concurrency (Phase 2 parity 1075 tests and Phase 3 Concurrency 32/32, 0 skipped, which include the PostgreSQL order/invoice approval race classes). Whether the named SQLite test method is executed verbatim in the PostgreSQL phases was not separately verified.
+- Full SQLite rerun (Phase 9): 1110 tests, **0 failures**. Both results are kept; the rerun does not erase the failure.
+- Classification: an intermittent, unreproduced concurrency failure in the SQLite race harness. It is **not** recorded as passed and it is **not** proven to be infrastructure-only; the application path it exercises is separately proven under PostgreSQL. No retry was added, no timeout raised, no assertion changed, no code changed.
+- **Open question for the release owner:** is SQLite a supported runtime or a development/test engine only? Production and CI parity use PostgreSQL; `phpunit.xml.dist` uses in-memory SQLite for speed. The SQLite file-backed race harness is sensitive to BUSY errors by design; if SQLite is development-only, the SQLite concurrency tests should be treated as smoke checks and PostgreSQL as the gate. Not decided here (see roadmap item 10 in `independent-review/08_PROCESS_OPTIMIZATION_ROADMAP.md`).
+
+### Skip accounting (28 skipped on SQLite = 28 explained)
+
+| Group | Count | Why | Where it actually ran |
+|---|---|---|---|
+| PostgreSQL-only concurrency classes ("PostgreSQL race database is unreachable") | 23 | They require PostgreSQL | Phase 3: 32 Concurrency tests on PostgreSQL, 0 skipped |
+| `WhatsAppPostgresConcurrencyTest` | 2 | PostgreSQL-only (reason inferred from the class name and the same skip mechanism; not separately re-read) | Phase 3 |
+| PostgreSQL-only reminder scenarios (`InvoiceReminderPostgresScenarios`: "requires DB_CONNECTION=pgsql") | 2 | They require PostgreSQL | Phase 2/3 (0 skipped) |
+| Opt-in `LoadTest` benchmark | 1 | Opt-in (100-user benchmark) | NOT EXECUTED |
+
+23 + 2 + 2 + 1 = 28. The PostgreSQL parity run reports 0 skipped, confirming the SQLite skips were executed on PostgreSQL. 
+
+### Backup/restore drill (Phase 7) - disposable container only
+
+`scripts/pg-backup-restore-drill.sh` against `ddp-pgtest`: source database of 59 tables / 1297 rows; backup 297,567 bytes plain, 297,584 encrypted (AES-256), dump **2750 ms**, restore into a **new** database **5071 ms**. Checks PASSED: identical row counts per table, all constraints validated, audit immutability trigger restored, 52 sequences at or beyond the highest column value, stock ledger reconciles with balances (0 mismatches), no orphaned order items. Both drill databases and local files were removed (the live and `ddp_test` databases were never touched).
+
+Limits: these are **measured** times on a tiny fictional dataset on a Windows host. They are **not** an RTO (none is approved, BD-09) and say nothing about RPO (no scheduled backup exists). The fixture has 0 orders, so financial/POS/B2B consistency of restored production-shaped data is NOT VERIFIED.
+
+### E3 local baseline
+
+The single-client local latency table (P50/P95/P99 per endpoint) is recorded in `13_REMEDIATION_BACKLOG.md` ("E3 local baseline"). It is non-production-representative and is not evidence for the BD-06 budgets.
+
+### What this regression does not establish
+
+Production performance; Business UAT (E6; the matrix is prepared in `independent-review/09_BUSINESS_UAT_SCENARIO_MATRIX.md`); physical scanner/printer (HW-01..04 BLOCKED); nginx headers on a running proxy; `ci.yml` on a GitHub runner (never run); a PostgreSQL `migrate:rollback` rehearsal; restored-data business consistency; dynamic security scanning; ESLint.
+
+### Certified baseline and separate statuses
+
+| Dimension | Status |
+|---|---|
+| Baseline (executable content) | `af59c52`; documentation-only commits follow it (HEAD at certification `fa051ed`, tree clean). Results per phase are bound to the HEADs in the table. |
+| Functional (automated) | PASSED, with one recorded intermittent SQLite harness failure (Phase 1) and a passing full rerun (Phase 9); PostgreSQL parity and concurrency passed with 0 skipped |
+| Security | Repository-level fixes verified by tests; no dynamic scan; 27 framework advisories open (BD-10) |
+| Performance | Local non-representative baseline only; production NOT VERIFIED |
+| Operational readiness | Partial: readiness endpoint, runbook and a passing drill; no scheduled backup, off-host copy or alerting (BD-09) |
+| Business UAT | NOT EXECUTED |
+| Hardware acceptance | BLOCKED |
+| Production deployment approval | **NOT GRANTED** |

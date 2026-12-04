@@ -1,0 +1,110 @@
+name: CI
+
+# Quality gates for every pull request and every push to main. This workflow NEVER deploys and holds no deployment
+# secrets. `deploy-vps.yml` is a separate workflow that today runs on push to main WITHOUT waiting for this one
+# (ADR-006 in SYSTEM_DESIGN.md is still PROPOSED): to make these checks a deployment gate, require this workflow as a
+# status check in branch protection for `main` (or chain the deploy with `workflow_run`). That change needs the
+# repository owner's approval and was not made here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-sqlite:
+    name: Backend (PHPUnit, SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, bcmath, gd, intl, zip, pdo_sqlite, pdo_pgsql, exif, pcntl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: cp .env.example .env && php artisan key:generate --no-interaction && php artisan jwt:secret --force --no-interaction
+      - run: php vendor/bin/phpunit --no-progress
+
+  backend-postgres:
+    name: Backend (PHPUnit, PostgreSQL parity + concurrency)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: ddp_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d ddp_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: ci_user
+      DB_PASSWORD: ci_password
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, bcmath, gd, intl, zip, pdo_sqlite, pdo_pgsql, exif, pcntl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: cp .env.example .env && php artisan key:generate --no-interaction && php artisan jwt:secret --force --no-interaction
+      - run: php vendor/bin/phpunit -c phpunit.pgsql.xml --testsuite Unit,Feature --no-progress
+      - run: php vendor/bin/phpunit -c phpunit.pgsql.xml --testsuite Concurrency --no-progress
+
+  frontend:
+    name: Frontend (tsc, Jest, production build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npx tsc --noEmit
+        working-directory: apps/web
+      - run: node ../../node_modules/jest/bin/jest.js --ci
+        working-directory: apps/web
+      - run: npx next build
+        working-directory: apps/web
+
+  dependency-audit:
+    name: Dependency advisories (report)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reports only: laravel/framework 11.x has advisories whose fixes exist only in 12.x/13.x (owner decision pending).
+    # Remove `continue-on-error` once the framework upgrade is approved and done.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - run: composer audit --no-dev --locked --no-interaction
+        working-directory: apps/api
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm audit --omit=dev --audit-level=high

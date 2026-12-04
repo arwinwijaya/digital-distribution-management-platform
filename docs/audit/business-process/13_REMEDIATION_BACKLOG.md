@@ -62,3 +62,50 @@ BD-01 (POS discount, deferred), BD-02 (non-cash reconciliation, finance policy p
 
 
 Navigation contract (six groups, fifteen items) is untouched by every Checkpoint D change.
+
+## Checkpoint E — Production hardening (2026-12-04; repository / local-runtime evidence only)
+
+No formal compliance (OWASP, SOC 2, ISO 27001, PCI) is claimed. "PASSED" means the stated command passed on the stated scope; "NOT EXECUTED" means it was not run. Nothing was deployed or pushed. Commits `314564c` .. `af59c52` follow the Checkpoint D certified revision `81ae2f5`; the full re-certification is recorded in `docs/testing/TEST_EXECUTION_REPORT.md` (Phase 5).
+
+| ID | Area / finding (priority) | Evidence | Disposition | Status |
+|---|---|---|---|---|
+| **E1-DEP-01** | Known advisories in production dependencies (P1). `composer audit` / `npm audit --omit=dev` listed dompdf, symfony/*, commonmark and Next.js advisories. | Commit `314564c`: dompdf 3.1.6 (`barryvdh/laravel-dompdf` ^3.1), symfony 7.4.2x, commonmark 2.10.11, Next 16.5.0 and transitive npm fixes. `npm audit --omit=dev` = 0. | Patched. | FIXED (E4) |
+| **E1-DEP-02** | `laravel/framework` 11.56.1: **27 advisories remain**, fixed only in 12.x/13.x (P1, decision). | `composer audit`. | A major framework upgrade is a compatibility project, not a patch. Owner decision **BD-10**. Mitigations in place: nginx is the trust boundary, RBAC per request, login throttling. | OPEN (owner decision) |
+| **E1-DEP-03** | `npm audit fix` blocked by an eslint 8 vs `eslint-config-next` peer conflict; ESLint is not configured in the repo (P3). | npm output. | Used targeted `npm update <pkgs> --legacy-peer-deps`. ESLint adoption is a separate backlog item. | OPEN (P3) |
+| **E1-XSS-01** | Stored XSS and Dompdf local-file read through the invoice-template **SVG logo** upload (P1). SVG is an active document served from the app origin under `/storage` and parsed by Dompdf. | Commit `587e680`: `App\Rules\PassiveSvg` rejects scripts, event handlers, `foreignObject`, external references, non-same-document or non-image-data hrefs, CSS `@import`/remote `url()`, entity declarations and DOCTYPE internal subsets, `javascript:` links; `InvoiceTemplateSvgSafetyTest` 15 tests (RED then GREEN). | Only passive SVG is accepted. Raster logos unchanged. | FIXED (E4) |
+| **E1-HDR-01** | No security headers; uploads served with a script-capable context (P2). | Commit `c167bcf`: `docker/nginx/default.conf` adds `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` at server level (no `Permissions-Policy` is set) and a sandboxing `Content-Security-Policy` on `/storage/` so an uploaded file cannot execute script even if validation is bypassed. | Config only; **nginx config was not exercised against a running production proxy** (`nginx -t` / live header check NOT EXECUTED in this environment). | FIXED in repo; runtime NOT VERIFIED |
+| **E1-CSP-01** | No Content-Security-Policy and no HSTS for the **web app** (P2, decision). | Next.js emits inline scripts; a strict CSP needs nonces and a staged report-only rollout. HSTS is only safe once the final TLS topology is known. | Not changed. Owner decision **BD-11** (CSP report-only first, HSTS after TLS termination is confirmed). | OPEN (owner decision) |
+| **E1-TOK-01** | JWT is held in browser storage, so any XSS is a session takeover (P2). | Mitigated indirectly by E1-XSS-01 and the `/storage` sandbox; not re-architected. | A move to httpOnly cookies changes the auth contract and CSRF model; needs a decision, not done. | OPEN (decision) |
+| **E1-RATE-01** | Rate limits (BD-05). 60 req/min default untouched. | The local baseline below ran with `API_RATE_LIMIT_PER_MINUTE=100000` **for that process only**; without it a single sequential client received 429 on roughly half to all requests of a 110-request pass per endpoint. | Confirms a normal multi-request page can hit the default; per-category values need a measured workload. | PENDING (BD-05) |
+| **E1-OWASP-REVIEW** | Targeted API Top 10 review: BOLA/BFLA covered by BD-07 matrix + outlet scoping tests; mass assignment (settings whitelist, `$fillable`); SSRF (no user-supplied URL fetch found in the paths read); unrestricted resource consumption (opt-in categories). | Source reading plus existing and new tests. **Not a penetration test; no dynamic scanner was run.** | No further defect found in the paths reviewed. | PARTIAL |
+| **E2-AUD-01** | Audit log immutable only at model level; a direct SQL `UPDATE`/`DELETE` could rewrite history (P2). | Commit `df0be1b`: PostgreSQL plpgsql trigger and SQLite triggers refuse UPDATE/DELETE; the one allowed change is the FK `ON DELETE SET NULL` of an account removal. `AdminGovernanceAuthorizationTest` includes the set-based attempts; passed on SQLite and PostgreSQL. | Superuser or table owner can still drop the trigger; production should also revoke DDL from the application role (infrastructure item). | FIXED (E4) |
+| **E2-AUD-02** | `AuditLogService::record` swallows insert failures by design (P3). | Source. | Kept (an audit failure must not break a financial transaction); a log-based alert on the failure message is recommended under E5. | OPEN (P3) |
+| **E2-STK-01** | No database CHECK that `products.stock_quantity >= 0` (P3). | Existing tests deliberately model legacy negative stock; the ledger/balance reconciliation is checked in the DR drill. | Deliberately not added; revisit after the legacy data policy is decided. | DEFERRED |
+| **E2-DB-01** | Migration rollback on PostgreSQL (P3). | `2026_12_05_000001` rolled back and re-applied on SQLite only; `2026_12_05_000002` runs in every PostgreSQL `migrate:fresh`. Forward-only recovery (restore from backup) is the documented strategy for production. | A PostgreSQL `migrate:rollback --step` rehearsal remains NOT EXECUTED. | OPEN (P3) |
+| **E3-PERF-01** | Performance baseline (BD-06). | See "E3 local baseline" below. | **Local, non-production-representative.** Production P95 budgets remain unverified. | PARTIAL (local only) |
+| **E4-DR-01** | Backup, encrypt, restore, verify (P1). | `scripts/pg-backup-restore-drill.sh` (commit `84199bd`) ran against the disposable container only: dump, AES-256 encrypt, checksum, decrypt, restore into a **new** database, row counts, constraints, sequences, audit trigger, ledger reconciliation, application read, cleanup. **PASSED** on a small fictional dataset. Runbook: `docs/operations/BACKUP_DR_RUNBOOK.md`. | RPO/RTO are proposals pending **BD-09**. No scheduled production backup, off-host copy, failure alerting or PITR exists in the repository. | PASSED (drill); production backup NOT IMPLEMENTED |
+| **E5-OBS-01** | Observability (P2). | Correlation ids already attached by `AttachCorrelationId`; commit `43eae5d` adds `GET /api/health/ready` (database round trip, returns 503 without exposing failure details; `HealthReadinessTest` 4). `/api/health` stays the liveness probe used by the container healthcheck. | No metrics endpoint, no log shipping, no alert rules; these need infrastructure the repository does not own. Recommended alerts: readiness failing, 5xx rate, 429 rate, queue backlog, backup age, audit-write failures. | PARTIAL |
+| **E6-CI-01** | CI quality gate (P2). | Commit `af59c52`: `.github/workflows/ci.yml` runs PHPUnit on SQLite and PostgreSQL, `tsc`, Jest, `next build` and an advisory report. **No deployment step, no secrets.** | **The workflow has never run on GitHub** (no push was authorized); syntax is unverified by a runner. `deploy-vps.yml` still has no dependency on CI (ADR-006 PROPOSED) - deploy gating is an owner decision (**BD-12**). | WRITTEN, NOT EXECUTED |
+
+### E3 local baseline (2026-12-04, **not production-representative**)
+
+Setup: `php -S` single worker with OPcache verified active, PostgreSQL 16 in the disposable `ddp-pgtest` container on loopback, fresh schema with 1,000 products and 200 outlets (no order history), one client, sequential, 10 warm-up + 200 measured requests per endpoint, per-process `API_RATE_LIMIT_PER_MINUTE=100000`. Windows host, development build. Errors: 0 of 1,600 measured requests.
+
+| Endpoint | P50 ms | P95 ms | P99 ms |
+|---|---|---|---|
+| GET /api/health | 115 | 156 | 182 |
+| GET /api/health/ready | 144 | 181 | 210 |
+| GET /api/admin/products?per_page=20 | 230 | 308 | 332 |
+| GET /api/admin/outlets | 204 | 273 | 338 |
+| GET /api/orders | 204 | 260 | 301 |
+| GET /api/analytics/dashboard | 245 | 325 | 417 |
+| GET /api/admin/audit-logs?limit=20 | 180 | 249 | 269 |
+| GET /api/admin/settings | 193 | 251 | 371 |
+
+Reading: relative cost and absence of errors only. It is a single sequential client, an empty order/ledger history, a development PHP server, and a Windows host; it says nothing about concurrency, production php-fpm, network or data volume. BD-06 budgets need a production-representative run (php-fpm behind nginx, realistic order history, concurrent clients) and remain PENDING. The perf database and server were removed after the run.
+
+### Owner decisions opened by Checkpoint E
+BD-09 backup RPO/RTO/retention and off-host target; BD-10 Laravel 11 to 12/13 upgrade; BD-11 web CSP (report-only first) and HSTS; BD-12 CI gate in front of deployment. Existing: BD-01, BD-02, BD-03, BD-05, BD-06.
+
+### Statuses kept separate
+Repository/local-runtime hardening: see above. **E6 business UAT: NOT EXECUTED. Production performance: NOT VERIFIED. Deployment readiness: NOT ASSESSED for production** (proxy topology, TLS, OPcache and php-fpm settings, secrets management, scheduled backups and monitoring need infrastructure confirmation).

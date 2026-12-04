@@ -63,3 +63,19 @@ Status: **In Progress**. Findings are kept separated by dimension (business appr
 | **C1-PERF-01** (new, P2, root-caused - harness fixed) | E2E latency (1.7 to 5 s per request, API 2-20 s) was caused by PHP 8.3 ZTS having `;zend_extension=opcache` commented out, so `-d opcache.enable_cli=1` was a silent no-op. With the extension loaded `/api/health` is ~97 ms and E2E calls are 150-700 ms. The harness now aborts (exit 3) if OPcache is not loaded unless `E2E_ALLOW_NO_OPCACHE=1`. This is a **local host/CLI finding**; whether staging/production load OPcache is **unverified**. | Run manifests; backlog C.1. |
 | QA-1 | Frontend timeouts: outlets (3) fixed by a `beforeAll` warm-up, `order-flow` passes alone 6/6, `products/page.test` remains FLAKY under load. Re-check in the final regression. | Phase 2 addendum, Jest table. |
 | Browser E2E (G4) | **PENDING.** Latest full run 41/43. `i` was two real defects (stale simulated Audit Log / Persediaan rows after Reset Simulation - fixed with 2 RED-to-GREEN Jest tests) plus a stale spec expectation (Pesanan is simulated since DM-3); `i` re-run alone 7/7. `g` is C1-RBAC-01. A final **full** run is required after the owner's decision. | Runs `c58b2529`, `5b7fa65d`. |
+
+## Checkpoint D and E gap status (2026-12-04)
+
+Dimensions are kept separate. Full detail and evidence: `13_REMEDIATION_BACKLOG.md` (Checkpoint D and E sections).
+
+| ID | Finding | Approval | Implementation | Verification | Acceptance / deployment |
+|---|---|---|---|---|---|
+| D-RBAC-02 / BD-07 | Owner write authority was hardcoded to `admin` on write paths. | Approved with restrictions (2026-12-04). | `canManage` / `assertCanManage`, owner needs `edit` on the governing menu; commit `efd451a`; matrix in `14_AUTHORIZATION_MATRIX.md`. | PHPUnit SQLite and PostgreSQL, Jest. | UAT NOT EXECUTED. Operations not yet authorized for the owner (payment recording, proof/location, WhatsApp, visits for others, AI admin scope) stay denied pending decision. |
+| D-INV-01 / BD-08 | B2B cancellation did not restore stock. | Approved. | Ledger-driven compensation, unique `reverses_movement_id`, ascending-id lock order; commit `f5277e0`. Goods already dispatched or delivered are refused (409): a B2B return workflow is **not** specified or implemented. | 15 tests incl. 2 on PostgreSQL concurrency. | UAT NOT EXECUTED. |
+| E1-DEP-02 | 27 `laravel/framework` 11.x advisories remain. | BD-10 pending. | none | `composer audit`. | Open. |
+| E1-XSS-01 | SVG logo stored XSS / Dompdf file read. | n/a (security defect). | `PassiveSvg` rule; `587e680`. | 15 tests. | Deployed: NO. |
+| E1-HDR-01, E1-CSP-01 | Server security headers added; web CSP/HSTS absent. | BD-11 pending. | nginx config; `c167bcf`. | Config read only; not run against a live proxy. | Open. |
+| E2-AUD-01 | Audit log rewritable by direct SQL. | n/a. | DB triggers; `df0be1b`. | SQLite and PostgreSQL tests. | Application role should also lack DDL rights (infrastructure). |
+| E4-DR-01 | No tested backup/restore. | BD-09 pending. | Drill script + runbook; `84199bd`. | Drill PASSED (small fictional data, disposable container). | No scheduled production backup, alerting or PITR. |
+| E3-PERF-01 | No performance baseline. | BD-06 pending. | none (measurement only). | Local, non-representative baseline recorded. | Production performance NOT VERIFIED. |
+| E6-CI-01 | No CI gate. | BD-12 pending. | `ci.yml`; `af59c52`. | Never executed on GitHub. | Deploy workflow ungated. |

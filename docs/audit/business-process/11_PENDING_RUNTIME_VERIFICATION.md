@@ -60,3 +60,15 @@ The register below is the **original** list and is kept unchanged for history.
 - Any execution of items in this register requires explicit user approval before running.
 - Confirm the active `.env`/DSN for `apps/api` resolves to an isolated, purpose-built, non-shared database before running RV-11/RV-12 in particular — concurrency tests are the highest-risk category in this list if accidentally pointed at a shared instance.
 - `POS_WRITES_ENABLED` must not be toggled in any shared environment as a side effect of test setup; the test files read this session set `config(['pos.writes_enabled' => true])` only within the test process's own config, which does not affect `.env` or any other process.
+
+## Status update 2026-12-04 (Checkpoints D and E)
+
+| RV | Item | Status |
+|---|---|---|
+| RV-D1 | PostgreSQL concurrency for B2B cancellation compensation (`B2bOrderCancellationConcurrencyTest`). | EXECUTED - PASS on the disposable PostgreSQL (see TEST_EXECUTION_REPORT Phase 4 and 5). |
+| RV-E1 | Backup/restore drill (`scripts/pg-backup-restore-drill.sh`). | EXECUTED - PASS, small fictional dataset only. Production-size timing NOT EXECUTED. |
+| RV-E2 | Local bounded latency baseline (P50/P95/P99). | EXECUTED - local, non-production-representative. Production-representative run NOT EXECUTED. |
+| RV-E3 | nginx security headers against a running proxy (`nginx -t`, `curl -I`). | NOT EXECUTED (the live compose stack was deliberately not touched). |
+| RV-E4 | `ci.yml` on a GitHub runner. | NOT EXECUTED (no push authorized). |
+| RV-E5 | PostgreSQL `migrate:rollback` rehearsal for `2026_12_05_000001`. | NOT EXECUTED. |
+| RV-E6 | Dynamic security scan / penetration test. | NOT EXECUTED. |

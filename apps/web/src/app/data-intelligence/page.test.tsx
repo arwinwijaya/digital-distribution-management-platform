@@ -522,6 +522,23 @@ it('passes the filtered marker count to GeoMap for 30d and 7d filters', async ()
     expect(calls.some((url) => url.includes('/admin/analytics/geographic'))).toBe(false);
   });
 
+  it('lets a platform owner in: the backend grants the owner this surface through the RBAC matrix (D.4 parity)', async () => {
+    mockGetStoredToken.mockReturnValue('test-token');
+    const fetchMock = (globalThis as unknown as { fetch: jest.Mock }).fetch as jest.Mock;
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (url: unknown) => {
+      calls.push(String(url));
+      if (String(url).includes('/auth/me')) {
+        return { ok: true, status: 200, json: async () => ({ status: 'success', data: { role: 'platform_owner', rbac: {} } }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ status: 'success', data: {} }) } as Response;
+    });
+    const { default: DataIntelligencePage } = await import('@/app/data-intelligence/page');
+    render(<DataIntelligencePage />);
+    await waitFor(() => expect(calls.some((url) => url.includes('/admin/analytics/geographic'))).toBe(true));
+    expect(screen.queryByText('Akses ditolak')).not.toBeInTheDocument();
+  });
+
   it('applies a valid deep-link and falls back safely for unknown deep-link filters', async () => {
     window.history.pushState({}, '', '/data-intelligence?status=Delivered&period=7d');
     {

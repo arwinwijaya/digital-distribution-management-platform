@@ -76,7 +76,8 @@ function useAdminGuard() {
       })
       .then((role) => {
         if (!active) return;
-        if (role !== 'admin') setAccessError('Akses ditolak');
+        // The backend (RBAC matrix) stays authoritative; admin and platform owner are the roles it grants this surface.
+        if (role !== 'admin' && role !== 'platform_owner') setAccessError('Akses ditolak');
         else setToken(stored);
         setReady(true);
       })

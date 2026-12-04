@@ -359,7 +359,7 @@ export default function OperationsPage() {
       .then((currentRole) => {
         if (!active) return;
         setState((s) => ({ ...s, token: storedToken, role: currentRole, ready: true }));
-        if (currentRole === 'admin') void loadAll(storedToken, 1);
+        if (currentRole === 'admin' || currentRole === 'platform_owner') void loadAll(storedToken, 1);
         else setState((s) => ({ ...s, error: 'Halaman ini khusus untuk administrator.' }));
       })
       .catch((reason) => {
@@ -398,7 +398,7 @@ export default function OperationsPage() {
   }, []);
 
   useDummyRefresh(() => {
-    if (state.token && state.role === 'admin') void loadAll(state.token, page);
+    if (state.token && (state.role === 'admin' || state.role === 'platform_owner')) void loadAll(state.token, page);
   });
 
   if (!state.ready) return <p className="text-sm text-gray-500">Memuat...</p>;
@@ -407,10 +407,10 @@ export default function OperationsPage() {
       <div className="mx-auto max-w-6xl">
         <PageHeader title="Operasi" description="Kesiapan pre-pilot dan isu operasional." />
         <LoginForm
-          expectedRole={['admin']}
+          expectedRole={['admin', 'platform_owner']}
           onLogin={(nextToken, nextRole) => {
             setState((s) => ({ ...s, token: nextToken, role: nextRole, ready: true }));
-            if (nextRole === 'admin') void loadAll(nextToken, 1);
+            if (nextRole === 'admin' || nextRole === 'platform_owner') void loadAll(nextToken, 1);
             else setState((s) => ({ ...s, error: 'Halaman ini khusus untuk administrator.' }));
           }}
         />

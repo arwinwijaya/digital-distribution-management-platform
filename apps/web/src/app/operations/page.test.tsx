@@ -174,6 +174,27 @@ describe('operations page', () => {
     expect(screen.queryByText('order_validation')).not.toBeInTheDocument();
   });
 
+  it('loads readiness for a platform owner: the backend grants the owner this surface (D.4 parity)', async () => {
+    const calls: string[] = [];
+    (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(async (url: RequestInfo) => {
+      const urlString = String(url);
+      calls.push(urlString);
+      if (urlString.includes('/auth/me')) {
+        return { ok: true, status: 200, json: async () => ({ status: 'success', data: { role: 'platform_owner' } }) } as Response;
+      }
+      if (urlString.includes('/admin/operations/readiness')) {
+        return { ok: true, status: 200, json: async () => readinessResponse } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ status: 'success', data: [], meta: {} }) } as Response;
+    });
+
+    const { default: OperationsPage } = await import('@/app/operations/page');
+    render(<OperationsPage />);
+
+    await waitFor(() => expect(calls.some((url) => url.includes('/admin/operations/readiness'))).toBe(true));
+    expect(screen.queryByText('Halaman ini khusus untuk administrator.')).not.toBeInTheDocument();
+  });
+
   it('shows loading state while fetching', async () => {
     let resolveReadiness!: (v: unknown) => void;
     const pending = new Promise((resolve) => {

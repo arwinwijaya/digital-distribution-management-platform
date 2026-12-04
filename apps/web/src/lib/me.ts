@@ -35,6 +35,12 @@ function parseRetryAfter(value: string | null | undefined): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : null;
 }
 
+/**
+ * A request that never answers (hung connection, black-holed proxy) must not leave the shell in "loading" forever: it is
+ * aborted after this long and reported as TRANSIENT, so the bounded retry in `role-sync.ts` takes over.
+ */
+export const ME_REQUEST_TIMEOUT_MS = 15000;
+
 const inFlight = new Map<string, Promise<MeOutcome>>();
 
 /** Single-flight request. Resolves with an outcome for any HTTP answer; rejects only when no answer was received. */
@@ -43,7 +49,14 @@ function requestMe(token: string): Promise<MeOutcome> {
   if (existing) return existing;
 
   const request = (async (): Promise<MeOutcome> => {
-    const response = await fetch(apiUrl('/auth/me'), { headers: authHeaders(token) });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ME_REQUEST_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(apiUrl('/auth/me'), { headers: authHeaders(token), signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
     if (response.status === 401) return { kind: 'unauthenticated' };
     if (!response.ok) {
       return { kind: 'transient', status: response.status, retryAfterMs: parseRetryAfter(response.headers?.get?.('Retry-After')) };

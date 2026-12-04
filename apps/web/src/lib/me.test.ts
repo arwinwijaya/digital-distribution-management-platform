@@ -1,4 +1,4 @@
-import { fetchMe, fetchMeOutcome } from './me';
+import { fetchMe, fetchMeOutcome, ME_REQUEST_TIMEOUT_MS } from './me';
 
 type Deferred = { resolve: (body: unknown, status?: number) => void; reject: (error: Error) => void };
 
@@ -110,5 +110,35 @@ describe('fetchMeOutcome (typed result: a failed request is never a permission d
     pending[0].resolve(ME);
     expect((await a).role).toBe('admin');
     expect((await b).kind).toBe('ok');
+  });
+});
+
+describe('fetchMeOutcome: a hung request is bounded (timeout), never an endless "loading"', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('aborts a request that never answers after the timeout and reports it as transient', async () => {
+    jest.useFakeTimers();
+    let aborted = false;
+    (globalThis as unknown as { fetch: unknown }).fetch = jest.fn((_url: unknown, init?: { signal?: AbortSignal }) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        });
+      }));
+
+    const outcome = fetchMeOutcome('t-hung');
+    await jest.advanceTimersByTimeAsync(ME_REQUEST_TIMEOUT_MS + 1);
+
+    await expect(outcome).resolves.toEqual({ kind: 'transient', status: 0, retryAfterMs: null });
+    expect(aborted).toBe(true);
+  });
+
+  it('a request that answers in time is not aborted and leaves no timer behind', async () => {
+    jest.useFakeTimers();
+    (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ME }) as Response);
+
+    await expect(fetchMeOutcome('t-fast')).resolves.toMatchObject({ kind: 'ok', role: 'admin' });
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

@@ -18,7 +18,7 @@ class MeasurementController extends Controller
 
     public function recommendations(Request $request): JsonResponse
     {
-        if ($error = $this->ensureAdmin($request)) {
+        if ($error = $this->ensureReader($request)) {
             return $error;
         }
         $version = $this->version();
@@ -33,7 +33,7 @@ class MeasurementController extends Controller
 
     public function forecasts(Request $request): JsonResponse
     {
-        if ($error = $this->ensureAdmin($request)) {
+        if ($error = $this->ensureReader($request)) {
             return $error;
         }
         $version = $this->version();
@@ -134,6 +134,19 @@ class MeasurementController extends Controller
         $reader = app(\App\Services\ActiveDataSnapshotReader::class);
 
         return $reader->section('measurement');
+    }
+
+    /** Read-only measurement surfaces: admin or platform_owner (the rbac middleware still decides access). */
+    private function ensureReader(Request $request): ?JsonResponse
+    {
+        if (! $request->user()) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthenticated.'], 401);
+        }
+        if (! $request->user()->isAdminOrOwner()) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthorized. Only admins can access measurement.'], 403);
+        }
+
+        return null;
     }
 
     private function ensureAdmin(Request $request): ?JsonResponse

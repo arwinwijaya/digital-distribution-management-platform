@@ -36,7 +36,7 @@ class DeliveryController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (! in_array($user->role, ['admin', 'sales', 'driver'], true)) {
+        if (! in_array($user->role, ['admin', 'platform_owner', 'sales', 'driver'], true)) {
             return response()->json(['status' => 'error', 'message' => 'Unauthorized.'], 403);
         }
 
@@ -432,7 +432,7 @@ class DeliveryController extends Controller
 
     private function canView(User $user, Delivery $delivery): bool
     {
-        return $user->isAdmin()
+        return $user->isAdminOrOwner()
             || ($user->isDriver() && $delivery->driver_id === $user->id)
             || ($user->isSales() && $delivery->assigned_by_id === $user->id);
     }

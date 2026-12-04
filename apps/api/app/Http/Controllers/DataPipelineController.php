@@ -22,7 +22,7 @@ class DataPipelineController extends Controller
 
     public function status(Request $request): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (!$request->user()->isAdminOrOwner()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can view the pipeline status.',

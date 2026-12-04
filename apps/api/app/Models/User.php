@@ -71,6 +71,15 @@ class User extends Authenticatable implements JWTSubject
     }
 
     /**
+     * Admin or platform_owner (documented superset of admin). Use for global READ scope that is already gated by the
+     * `rbac:` route middleware; write authority is decided per endpoint (see BD-07).
+     */
+    public function isAdminOrOwner(): bool
+    {
+        return $this->isAdmin() || $this->isPlatformOwner();
+    }
+
+    /**
      * Check if user is outlet
      */
     public function isOutlet(): bool

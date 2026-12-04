@@ -16,7 +16,7 @@ class GeographicAnalyticsController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (!$request->user()->isAdminOrOwner()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can view geographic analytics.',

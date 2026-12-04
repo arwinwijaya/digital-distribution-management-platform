@@ -18,7 +18,7 @@ class CreditLimitController extends Controller
     public function show(Request $request, ?int $outletId = null): JsonResponse
     {
         $user = $request->user();
-        if ($user->isAdmin()) {
+        if ($user->isAdminOrOwner()) {
             $outlet = Outlet::nonTechnical()->findOrFail($outletId ?? abort(422, 'An outlet is required.'));
         } else {
             $outlet = $user->outlet;

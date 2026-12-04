@@ -128,7 +128,7 @@ class OrderController extends Controller
     private function indexGuard(Request $request): ?JsonResponse
     {
         $user = $request->user();
-        if ($user->isAdmin()) {
+        if ($user->isAdminOrOwner()) {
             return null;
         }
 
@@ -203,7 +203,7 @@ class OrderController extends Controller
             return $this->showPosOrder($user, $id);
         }
 
-        if (! $user->isAdmin()) {
+        if (! $user->isAdminOrOwner()) {
             $outlet = $user->outlet;
             if (! $outlet) {
                 return response()->json([

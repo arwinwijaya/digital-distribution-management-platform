@@ -24,7 +24,7 @@ class SalesController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (!in_array($user->role, ['admin', 'sales'], true)) {
+        if (!in_array($user->role, ['admin', 'platform_owner', 'sales'], true)) {
             return response()->json(['status' => 'error', 'message' => 'Only sales users and admins can view visits.'], 403);
         }
 

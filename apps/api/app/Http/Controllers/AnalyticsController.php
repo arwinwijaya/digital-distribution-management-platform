@@ -16,7 +16,7 @@ class AnalyticsController extends Controller
 
     public function dashboard(Request $request): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (!$request->user()->isAdminOrOwner()) {
             return $this->deniedAnalyticsResponse();
         }
 

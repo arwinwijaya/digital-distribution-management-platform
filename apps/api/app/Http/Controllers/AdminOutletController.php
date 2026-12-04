@@ -32,7 +32,7 @@ class AdminOutletController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $this->authorization->assertAdmin($request->user());
+        $this->authorization->assertAdminOrOwner($request->user());
 
         $query = $this->applyListFilters(Outlet::query()->nonTechnical()->with('territory'), $request);
 

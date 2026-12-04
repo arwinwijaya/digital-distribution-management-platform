@@ -18,7 +18,7 @@ class OperationalReadinessController extends Controller
 
     public function readiness(Request $request): JsonResponse
     {
-        if (! $request->user() || ! $request->user()->isAdmin()) {
+        if (! $request->user() || ! $request->user()->isAdminOrOwner()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can view operational readiness.',
@@ -35,7 +35,7 @@ class OperationalReadinessController extends Controller
 
     public function issues(ListOperationalIssuesRequest $request): JsonResponse
     {
-        if (! $request->user() || ! $request->user()->isAdmin()) {
+        if (! $request->user() || ! $request->user()->isAdminOrOwner()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can view operational issues.',
@@ -53,7 +53,7 @@ class OperationalReadinessController extends Controller
 
     public function issueDetail(Request $request, int $id): JsonResponse
     {
-        if (! $request->user() || ! $request->user()->isAdmin()) {
+        if (! $request->user() || ! $request->user()->isAdminOrOwner()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can view operational issues.',

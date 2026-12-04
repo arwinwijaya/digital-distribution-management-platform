@@ -439,7 +439,7 @@ class DeliveryController extends Controller
 
     private function canMutate(User $user, Delivery $delivery): bool
     {
-        return $user->isAdmin()
+        return $this->authorization->canManage($user, 'delivery')
             || ($user->isDriver() && $delivery->driver_id === $user->id)
             || ($user->isSales() && $delivery->assigned_by_id === $user->id);
     }

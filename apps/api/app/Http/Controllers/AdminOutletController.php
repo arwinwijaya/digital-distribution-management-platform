@@ -138,7 +138,7 @@ class AdminOutletController extends Controller
      */
     public function store(StoreAdminOutletRequest $request): JsonResponse
     {
-        $this->authorization->assertAdmin($request->user());
+        $this->authorization->assertCanManage($request->user(), 'outlets');
 
         $outlet = Outlet::create(array_merge($request->validated(), [
             'is_active' => $request->boolean('is_active', true),
@@ -157,7 +157,7 @@ class AdminOutletController extends Controller
      */
     public function update(UpdateOutletRequest $request, int $id): JsonResponse
     {
-        $this->authorization->assertAdmin($request->user());
+        $this->authorization->assertCanManage($request->user(), 'outlets');
 
         $outlet = Outlet::nonTechnical()->findOrFail($id);
         $outlet->update($request->validated());
@@ -174,7 +174,7 @@ class AdminOutletController extends Controller
      */
     public function orders(Request $request, int $outletId): JsonResponse
     {
-        $this->authorization->assertAdmin($request->user());
+        $this->authorization->assertAdminOrOwner($request->user());
 
         $outlet = Outlet::nonTechnical()->findOrFail($outletId);
 
@@ -208,7 +208,7 @@ class AdminOutletController extends Controller
      */
     public function summary(Request $request, int $outletId): JsonResponse
     {
-        $this->authorization->assertAdmin($request->user());
+        $this->authorization->assertAdminOrOwner($request->user());
 
         $outlet = Outlet::nonTechnical()->findOrFail($outletId);
 

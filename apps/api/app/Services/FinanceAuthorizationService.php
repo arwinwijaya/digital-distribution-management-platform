@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\RoleMenuAccess;
 use App\Models\User;
 
 class FinanceAuthorizationService
@@ -54,6 +55,38 @@ class FinanceAuthorizationService
     public function hasGlobalInvoiceScope(User $user): bool
     {
         return $this->isAdminOrOwner($user) || $this->isFinance($user);
+    }
+
+    /**
+     * Granular administrative WRITE authority (BD-07, approved with restrictions).
+     *
+     * - admin: unchanged (the route's `rbac:` middleware has already decided access).
+     * - platform_owner: allowed ONLY when the RBAC matrix currently grants it `edit` on `$menuKey`, the menu that
+     *   governs the action. The role alone never bypasses the matrix; a revocation applies on the next request.
+     * - every other role: denied.
+     *
+     * This is a write gate for one action; it is not a general admin-equivalence and does not widen data scope.
+     */
+    public function canManage(User $user, string $menuKey): bool
+    {
+        if ($this->isAdmin($user)) {
+            return true;
+        }
+        if (! $this->isPlatformOwner($user)) {
+            return false;
+        }
+
+        $level = RoleMenuAccess::query()
+            ->where('role', 'platform_owner')
+            ->where('menu_key', $menuKey)
+            ->value('level') ?? RoleMenuAccess::LEVEL_NONE;
+
+        return RoleMenuAccess::rank((string) $level) >= RoleMenuAccess::rank(RoleMenuAccess::LEVEL_EDIT);
+    }
+
+    public function assertCanManage(User $user, string $menuKey, string $message = 'Unauthorized. You are not permitted to perform this action.'): void
+    {
+        abort_unless($this->canManage($user, $menuKey), 403, $message);
     }
 
     public function assertAdmin(User $user): void

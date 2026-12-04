@@ -14,6 +14,8 @@ class FinanceRoleService
             $target = User::query()->lockForUpdate()->findOrFail($targetUserId);
 
             abort_unless($target->is_active, 422, 'Inactive users cannot receive the finance role.');
+            // This endpoint grants a restricted role; it must never demote a privileged account (admin / platform owner).
+            abort_if(in_array($target->role, ['admin', 'platform_owner'], true), 422, 'Privileged accounts cannot be changed through the finance role.');
 
             if ($target->role === 'finance') {
                 return $target;

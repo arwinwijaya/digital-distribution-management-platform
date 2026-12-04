@@ -12,7 +12,7 @@ class SetFinanceRoleRequest extends FormRequest
         $user = $this->user();
 
         return $user !== null
-            && app(FinanceAuthorizationService::class)->isAdmin($user);
+            && app(FinanceAuthorizationService::class)->canManage($user, 'admin_users');
     }
 
     public function rules(): array

@@ -11,7 +11,7 @@ class CancelOrderRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && app(FinanceAuthorizationService::class)->isAdmin($user);
+        return $user !== null && app(FinanceAuthorizationService::class)->canManage($user, 'orders');
     }
 
     public function rules(): array

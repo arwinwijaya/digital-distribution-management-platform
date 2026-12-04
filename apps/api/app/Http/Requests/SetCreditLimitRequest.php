@@ -8,7 +8,7 @@ class SetCreditLimitRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() === true;
+        return $this->user() !== null && app(\App\Services\FinanceAuthorizationService::class)->canManage($this->user(), 'outlets');
     }
 
     protected function prepareForValidation(): void

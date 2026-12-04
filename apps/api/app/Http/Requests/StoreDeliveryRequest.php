@@ -10,7 +10,10 @@ class StoreDeliveryRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return in_array($this->user()?->role, ['admin', 'sales'], true);
+        $user = $this->user();
+
+        return $user !== null
+            && (in_array($user->role, ['admin', 'sales'], true) || app(\App\Services\FinanceAuthorizationService::class)->canManage($user, 'delivery'));
     }
 
     public function rules(): array

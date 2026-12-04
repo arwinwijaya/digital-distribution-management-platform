@@ -29,7 +29,7 @@ class TerritoryController extends Controller
 
     public function store(\App\Http\Requests\StoreTerritoryRequest $request): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (! app(\App\Services\FinanceAuthorizationService::class)->canManage($request->user(), 'analytics')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can manage territories.',
@@ -50,7 +50,7 @@ class TerritoryController extends Controller
 
     public function update(\App\Http\Requests\UpdateTerritoryRequest $request, int $territoryId): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (! app(\App\Services\FinanceAuthorizationService::class)->canManage($request->user(), 'analytics')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can manage territories.',
@@ -74,7 +74,7 @@ class TerritoryController extends Controller
 
     public function assign(\App\Http\Requests\AssignTerritoryRequest $request, int $territoryId): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (! app(\App\Services\FinanceAuthorizationService::class)->canManage($request->user(), 'analytics')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can manage territories.',

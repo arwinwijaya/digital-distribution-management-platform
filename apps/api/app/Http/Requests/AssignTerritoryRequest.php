@@ -9,7 +9,7 @@ class AssignTerritoryRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null && $this->user()->isAdmin();
+        return $this->user() !== null && app(\App\Services\FinanceAuthorizationService::class)->canManage($this->user(), 'analytics');
     }
 
     public function rules(): array

@@ -15,7 +15,7 @@ use Tests\TestCase;
  * Checkpoint D (same defect class as BD-04): read endpoints behind `rbac:<menu>:read` re-checked a hardcoded `admin` role,
  * so `platform_owner` (a documented superset of admin, with the matrix permission) got 403 on Dasbor, Pesanan, Pengiriman,
  * Outlet and the analytics read surfaces. The matrix still decides access; the role never bypasses it; write paths are
- * unchanged (owner authority for them is an open decision, BD-07) and asserted below so a change is deliberate.
+ * governed separately by BD-07 (owner writes need `edit` on the governing menu); the read/write split is asserted below.
  */
 class PlatformOwnerReadParityTest extends TestCase
 {
@@ -90,11 +90,28 @@ class PlatformOwnerReadParityTest extends TestCase
         $this->asUser(User::factory()->outlet()->create(), '/api/admin/territories')->assertForbidden();
     }
 
-    public function test_write_paths_are_unchanged_owner_authority_for_them_is_an_open_decision(): void
+    public function test_owner_reads_operational_readiness_like_admin_and_loses_it_with_the_matrix(): void
     {
+        config(['pre_pilot.enabled' => true]);
+        $admin = User::factory()->admin()->create();
         $owner = User::factory()->platformOwner()->create();
 
+        foreach (['/api/admin/operations/readiness', '/api/admin/operations/issues'] as $url) {
+            $this->assertSame($this->asUser($admin, $url)->getStatusCode(), $this->asUser($owner, $url)->getStatusCode(), $url);
+            $this->assertNotSame(403, $this->asUser($owner, $url)->getStatusCode(), $url);
+        }
+
+        \App\Models\RoleMenuAccess::query()->updateOrCreate(['role' => 'platform_owner', 'menu_key' => 'operations'], ['level' => 'none']);
+        $this->asUser($owner, '/api/admin/operations/readiness')->assertForbidden();
+    }
+
+    public function test_a_read_grant_never_implies_write_for_the_owner(): void
+    {
+        // BD-07: write authority needs `edit` on the governing menu (see PlatformOwnerWriteAuthorizationTest).
+        $owner = User::factory()->platformOwner()->create();
+        \App\Models\RoleMenuAccess::query()->updateOrCreate(['role' => 'platform_owner', 'menu_key' => 'analytics'], ['level' => 'read']);
+
+        $this->asUser($owner, '/api/admin/territories')->assertOk();
         $this->asUser($owner, '/api/admin/territories', 'postJson', ['name' => 'T-owner'])->assertForbidden();
-        $this->asUser($owner, '/api/admin/pipeline/manual-trigger', 'postJson')->assertForbidden();
     }
 }

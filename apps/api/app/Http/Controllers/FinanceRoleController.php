@@ -31,7 +31,7 @@ class FinanceRoleController extends Controller
 
     public function remove(Request $request, int $userId): JsonResponse
     {
-        $this->authorization->assertAdmin($request->user());
+        $this->authorization->assertCanManage($request->user(), 'admin_users', 'Unauthorized. Only admins can perform this action.');
         $user = $this->roles->remove($request->user(), $userId);
 
         return response()->json([

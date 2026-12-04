@@ -33,11 +33,15 @@ class CreditLimitController extends Controller
     public function update(SetCreditLimitRequest $request, int $outletId): JsonResponse
     {
         $outlet = Outlet::nonTechnical()->findOrFail($outletId);
+        $previous = CreditLimit::query()->where('outlet_id', $outlet->id)->value('limit_amount');
         $limit = CreditLimit::updateOrCreate(
             ['outlet_id' => $outlet->id],
             ['limit_amount' => $request->validated('limit_amount')],
         );
-        app(\App\Services\AuditLogService::class)->record('credit_limit.updated', 'outlet', $outlet->id, ['limit_amount' => (string) $limit->limit_amount]);
+        app(\App\Services\AuditLogService::class)->record('credit_limit.updated', 'outlet', $outlet->id, [
+            'previous_limit_amount' => $previous === null ? null : (string) $previous,
+            'limit_amount' => (string) $limit->limit_amount,
+        ]);
 
         return response()->json([
             'status' => 'success',

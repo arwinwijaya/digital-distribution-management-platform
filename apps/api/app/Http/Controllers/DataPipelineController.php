@@ -59,7 +59,7 @@ class DataPipelineController extends Controller
 
     public function manualTrigger(Request $request): JsonResponse
     {
-        if (!$request->user()->isAdmin()) {
+        if (! app(\App\Services\FinanceAuthorizationService::class)->canManage($request->user(), 'data_intelligence')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can trigger the pipeline.',

@@ -245,7 +245,7 @@ class OrderController extends Controller
     {
         $user = $request->user();
 
-        if (! app(FinanceAuthorizationService::class)->isAdmin($user)) {
+        if (! app(FinanceAuthorizationService::class)->canManage($user, 'admin_orders')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Only admins can approve orders.',

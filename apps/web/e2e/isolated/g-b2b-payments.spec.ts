@@ -39,5 +39,20 @@ test.describe('Scenario G - B2B payment lifecycle with independent users', () =>
     await page.getByTestId('payment-action-reason').fill('Salah transfer');
     await page.getByTestId('payment-action-confirm').click();
     await expect(page.getByTestId(`payment-reverse-${id}`)).toHaveCount(0);
+
+    // Persisted effects (the database as the API reports it), not just the absence of a button. The owner reading the
+    // invoice list also proves BD-04 end to end: invoice access follows the RBAC matrix, not a hardcoded role list.
+    const owner = await apiLogin(USERS.owner);
+    const invoices = await api(owner, 'GET', '/invoices?limit=100');
+    expect(invoices.status).toBe(200);
+    const invoice = (invoices.json.data as Array<{ order_id: number; status: string; balance_amount: string; total_amount: string }>).find((row) => row.order_id === orderId);
+    expect(invoice, 'the owner can read the invoice of the reversed payment').toBeTruthy();
+    expect(invoice!.status).toBe('unpaid');
+    expect(invoice!.balance_amount).toBe(invoice!.total_amount);
+    const payments = await api(owner, 'GET', '/payments?limit=100');
+    expect((payments.json.data as Array<{ id: number; status: string }>).find((row) => row.id === id)?.status).toBe('reversed');
+    const afterOrder = await api(admin, 'GET', `/orders/${orderId}`);
+    expect(afterOrder.json.data.status).toBe('Delivered');
+    expect(Number(afterOrder.json.data.paid_amount)).toBe(0);
   });
 });

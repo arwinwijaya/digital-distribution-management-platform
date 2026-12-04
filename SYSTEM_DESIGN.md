@@ -345,7 +345,7 @@ stateDiagram-v2
 
 ## 12. B2B order state
 
-**AS-IS statuses evidenced:** `New`, `Confirmed`, `Delivered`, `Partially Paid`, `Paid`, `Cancelled`. Do not add `Processing` based on older documents. **AS-IS:** `InvoiceService::cancelOrder` applies invoice/payment guards and does not restore stock. That is current behavior, not an approved inventory policy. **GAP:** status history is present, but no POS-specific lifecycle is implemented.
+**AS-IS statuses evidenced:** `New`, `Confirmed`, `Delivered`, `Partially Paid`, `Paid`, `Cancelled`. Do not add `Processing` based on older documents. **Approved BD-08 (2026-12-04), implemented:** `InvoiceService::cancelOrder` applies the invoice/payment guards and then compensates inventory from the actual ledger history: one `order_cancellation` movement per un-reversed `order_deduction` row of the order (linked by the unique `stock_movements.reverses_movement_id`), in the same transaction as the status/invoice change. An order with no deduction rows restores nothing; a started, delivered or `Delivered`-status order is refused (409, the return workflow applies); a delivery that has not started is closed as `failed`; a repeated cancellation is refused and cannot restore twice. POS orders are not B2B and are untouched. **GAP:** status history is present, but no POS-specific lifecycle is implemented.
 
 ```mermaid
 flowchart LR
@@ -357,7 +357,7 @@ flowchart LR
 
 ## 13. Inventory and stock handling
 
-**AS-IS:** `products.stock_quantity` is an integer current quantity, locked/decremented during order creation; cancellation currently does not restore it. No stock movement ledger or lot/location accounting table was found. A stock planning service derives recommendations from current quantity. **GAP:** stock is deducted before approval or delivery; cancellation does not restore it in `InvoiceService::cancelOrder`. Confirm B2B restoration policy separately from POS checkout and refund handling.
+**AS-IS:** `products.stock_quantity` is an integer current quantity, locked/decremented during order creation; a valid B2B cancellation now restores it through the append-only `stock_movements` ledger (BD-08, see the order lifecycle section); no lot/location accounting table exists. A stock planning service derives recommendations from current quantity. Stock is still deducted at order creation (that deduction is the reservation). Reservation-vs-deduction timing beyond that, damaged/non-saleable returns and a B2B return workflow for dispatched goods remain **undefined** and are not implemented.
 
 ```mermaid
 flowchart LR
@@ -719,7 +719,7 @@ flowchart LR
 | P1 | POS checkout/holds/refunds/UI absent | source/routes; POS spec | confirm A1–A6; implement + independent audit |
 | P1 | Analytics source partition unproven | source fields exist | tests prove totals, outstanding, refund periods |
 | P1 | Payment-before-delivery mismatch | B2B payment gate | explicitly separate POS lifecycle approved |
-| P1 | No stock ledger or cancellation restock | quantity only; decrement at order creation | inventory and cancellation policy agreed |
+| P1 (closed for cancellation, 2026-12-04) | ~~No stock ledger or cancellation restock~~ | ledger exists; BD-08 compensation implemented. Open: B2B return workflow for dispatched goods, damaged-goods handling | return workflow policy agreed |
 | P2 | Marketplace term ambiguous | internal supplier catalog | business terminology/target decided |
 | P2 | Backup/rollback absent from repo | repository search | operational owner and tested runbook |
 | P2 | Documentation drift | README, memories, handoff | owners reconcile source and docs |
@@ -736,7 +736,7 @@ flowchart LR
 
 1. What does “Marketplace” mean for users: internal catalog or sales channel?
 2. Confirm whether the target B2B process changes the delivery-before-payment rule. POS non-cash verification before finalization is already approved; A5’s delivery bypass remains an assumption.
-3. Define stock deduction, cancellation, reservation and restoration timing.
+3. Define the B2B return workflow for dispatched goods and the handling of damaged/non-saleable returns (cancellation of undispatched orders is decided by BD-08 and implemented).
 4. Confirm whether POS needs a first-class channel entity beyond source fields.
 5. Confirm POS assumptions A1–A6; do not promote implicitly.
 6. Restore CI test/lint/build gates and define deployment protection?

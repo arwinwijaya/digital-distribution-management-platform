@@ -71,14 +71,14 @@ Route::middleware('auth:api')->group(function () {
     // any request body is processed.
     Route::middleware('reject.stale_jwt')->group(function () {
     // POS product lookup is a cashier operation, but does not write.
-    Route::get('/pos/lookup', [PosLookupController::class, 'lookup'])->middleware('rbac:kasir:edit');
+    Route::get('/pos/lookup', [PosLookupController::class, 'lookup'])->middleware(['rbac:kasir:edit', 'throttle:api-lookup']);
     Route::get('/pos/options', [PosCheckoutController::class, 'options'])->middleware('rbac:kasir:edit');
     Route::get('/pos/transactions', [PosCheckoutController::class, 'history'])->middleware('rbac:kasir:read');
     Route::get('/pos/transactions/{id}/receipt', [PosCheckoutController::class, 'receipt'])->middleware('rbac:kasir:read');
     // D7/D8: full refund after payment. Dedicated permission, behind the same write gate as checkout.
-    Route::post('/pos/transactions/{id}/refund', [PosCheckoutController::class, 'refund'])->middleware(['rbac:kasir_refund:edit', 'pos.writes']);
+    Route::post('/pos/transactions/{id}/refund', [PosCheckoutController::class, 'refund'])->middleware(['rbac:kasir_refund:edit', 'pos.writes', 'throttle:api-payment_reverse']);
     // Checkout is the only POS write; it stays dark unless POS_WRITES_ENABLED is on.
-    Route::post('/pos/checkout', [PosCheckoutController::class, 'store'])->middleware(['rbac:kasir:edit', 'pos.writes']);
+    Route::post('/pos/checkout', [PosCheckoutController::class, 'store'])->middleware(['rbac:kasir:edit', 'pos.writes', 'throttle:api-pos_checkout']);
 
     // Master data: sales channels (admin-scoped via the product-admin menu key).
     Route::get('/admin/sales-channels', [SalesChannelController::class, 'index'])->middleware('rbac:admin_products:read');
@@ -236,13 +236,13 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/payments', [PaymentController::class, 'store'])->middleware('rbac:payments:edit');
     Route::get('/payments', [PaymentController::class, 'index'])->middleware('rbac:payments:read');
     // B2B payment lifecycle: dedicated permissions + maker-checker in the service.
-    Route::post('/payments/{id}/verify', [PaymentController::class, 'verify'])->middleware('rbac:payments_verify:edit');
-    Route::post('/payments/{id}/reject', [PaymentController::class, 'reject'])->middleware('rbac:payments_verify:edit');
-    Route::post('/payments/{id}/reverse', [PaymentController::class, 'reverse'])->middleware('rbac:payments_reverse:edit');
+    Route::post('/payments/{id}/verify', [PaymentController::class, 'verify'])->middleware(['rbac:payments_verify:edit', 'throttle:api-payment_verify']);
+    Route::post('/payments/{id}/reject', [PaymentController::class, 'reject'])->middleware(['rbac:payments_verify:edit', 'throttle:api-payment_verify']);
+    Route::post('/payments/{id}/reverse', [PaymentController::class, 'reverse'])->middleware(['rbac:payments_reverse:edit', 'throttle:api-payment_reverse']);
 
     // Owner analytics routes
-    Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard'])->middleware('rbac:analytics:read');
-    Route::get('/analytics/insight', [AnalyticsController::class, 'insight'])->middleware('rbac:analytics:read');
+    Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard'])->middleware(['rbac:analytics:read', 'throttle:api-report']);
+    Route::get('/analytics/insight', [AnalyticsController::class, 'insight'])->middleware(['rbac:analytics:read', 'throttle:api-report']);
 
     // Deterministic, bounded AI-assisted analytics for outlet and admin contexts.
     // K-C: dual-audience (outlet OR admin) — authorization lives in AIController
@@ -276,7 +276,7 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/whatsapp/orders/{orderId}/notification', [WhatsAppController::class, 'notify'])->middleware('rbac:orders:edit');
     Route::post('/whatsapp/messages/{messageId}/retry', [WhatsAppController::class, 'retry'])->middleware('rbac:orders:edit');
 
-    Route::get('/finance/metrics', [FinanceMetricsController::class, 'index'])->middleware('rbac:invoices:read');
+    Route::get('/finance/metrics', [FinanceMetricsController::class, 'index'])->middleware(['rbac:invoices:read', 'throttle:api-report']);
     Route::get('/finance/reminders', [InvoiceReminderController::class, 'index'])->middleware('rbac:invoices:read');
     Route::get('/reminders', [InvoiceReminderController::class, 'index'])->middleware('rbac:invoices:read');
 

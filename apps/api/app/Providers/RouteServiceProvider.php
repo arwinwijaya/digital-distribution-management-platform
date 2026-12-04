@@ -28,6 +28,17 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute((int) config('api.rate_limit_per_minute', 60))->by($request->user()?->id ?: $request->ip());
         });
 
+        // Opt-in category budgets (config/api.php). Unconfigured = no extra limit. Keyed per user, falling back to the IP.
+        foreach (array_keys((array) config('api.category_rate_limits', [])) as $category) {
+            RateLimiter::for('api-'.$category, function (Request $request) use ($category) {
+                $perMinute = config("api.category_rate_limits.$category");
+
+                return $perMinute === null
+                    ? Limit::none()
+                    : Limit::perMinute((int) $perMinute)->by($request->user() ? 'user:'.$request->user()->id : 'ip:'.$request->ip());
+            });
+        }
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')

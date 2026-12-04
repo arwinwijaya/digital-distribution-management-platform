@@ -15,4 +15,26 @@ return [
     */
     'rate_limit_per_minute' => max(1, (int) env('API_RATE_LIMIT_PER_MINUTE', 60)),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Risk-based per-category budgets (requests per minute, per user or IP)
+    |--------------------------------------------------------------------------
+    |
+    | Opt-in extra limiters (`throttle:api-<category>`) for sensitive or expensive endpoints. They are ADDITIONAL to the
+    | general limiter above and independent of each other. `null` (the default) means no extra limit, so production behaviour
+    | is unchanged until the owner approves values; a missing, non-numeric or < 1 value also yields `null` (never a limit of
+    | 0). Proposed baselines awaiting approval (BD-05): lookup 180, report 30, pos_checkout 30, payment_verify 20,
+    | payment_reverse 10 (covers payment reversal and POS refund).
+    |
+    */
+    'category_rate_limits' => (function (): array {
+        $limits = [];
+        foreach (['lookup', 'report', 'pos_checkout', 'payment_verify', 'payment_reverse'] as $category) {
+            $raw = env('API_RATE_LIMIT_'.strtoupper($category).'_PER_MINUTE');
+            $limits[$category] = (is_numeric($raw) && (int) $raw >= 1) ? (int) $raw : null;
+        }
+
+        return $limits;
+    })(),
+
 ];

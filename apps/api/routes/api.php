@@ -329,3 +329,4 @@ Route::middleware(['auth:api', 'reject.stale_jwt'])->get('/finance/access', [Fin
 
 // Health check (invokable controller so `route:cache` works in production).
 Route::get('/health', HealthController::class);
+Route::get('/health/ready', [HealthController::class, 'ready']);

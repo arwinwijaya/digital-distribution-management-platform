@@ -83,3 +83,38 @@ Per-spec (run `c58b2529`): a 2/2, b 1/1, d 4/4, i 6/7 at that time (7/7 afterwar
 Jest: full web suite 125 suites / 996 tests green after the changes; new tests: `lib/me.test.ts` (10), `lib/role-sync.test.ts` (13), `AccessNotice.test.ts` (10), `inventory/page.test.tsx` Reset-refresh regressions (2, verified RED without the fix). PHPUnit: `ApiRateLimitConfigTest` 2/2, Pint clean on changed PHP. Harness: `node --test scripts/e2e-lifecycle.test.js` 11/11.
 
 Not executed: interrupt-path (SIGTERM) and repeated-cleanup live tests of the harness (covered by unit tests only).
+
+## Phase 3 addendum (2026-12-04): final baseline certification of Checkpoints C and C.1
+
+Supersedes the "G4 stays PENDING" and "G3 must be re-evidenced" statements above. Vocabulary: PASSED / FAILED / SKIPPED / BLOCKED / NOT EXECUTED. Host: Windows 11, PHP 8.3.26 ZTS, Node v24, ~12.6 GB free RAM at each start (minimum 4 GB), one heavy workload at a time. Secrets and credentials are never recorded.
+
+Revisions: `54eb205` (backend, PostgreSQL, Jest, tsc, build) and `0f7af92` (browser). Between them only `docs/audit/business-process/12_BUSINESS_DECISION_REGISTER.md` changed, so application code and tests are identical. All runs had a clean working tree except the targeted g+i+j+k run (see below).
+
+| Run | Tree | Engine / env | Result | Skips | Duration | Exit |
+|---|---|---|---|---|---|---|
+| Backend full `php artisan test` | `54eb205` clean | SQLite in-memory (`phpunit.xml.dist`) | **PASSED 1016 tests, 6906 assertions, 0 failed** | **26 skipped:** 25 PostgreSQL-only concurrency tests (no race database on SQLite) + 1 opt-in 100-user benchmark | 963.9 s | 0 |
+| PostgreSQL `Concurrency` suite | `54eb205` clean | isolated `ddp-pgtest` (postgres:16-alpine, tmpfs, 127.0.0.1) | **PASSED 30 tests, 188 assertions** (RV-11, RV-12, `PosCheckoutConcurrencyTest` 6, payment lifecycle, invoice, delivery, WhatsApp) | **0** (no skip notice in the PHPUnit summary) | 4:49 | 0 |
+| PostgreSQL parity (`Feature` filter: Pos, PaymentLifecycle, PaymentTest, Invoice, Rbac, FinancialReportingDates, ApiRateLimit, TrustedProxy, AuthMe, FinanceAccess) | `54eb205` clean | same | **PASSED 356 tests, 2624 assertions**; 7 PHPUnit doc-comment-metadata deprecations (existing, not failures) | 0 | ~14 min | 0 |
+| Jest full `jest --ci` | `54eb205` clean | jsdom + the `order-flow` HTTP suite | **PASSED 125 suites, 1000 tests** | 0 | 233 s | 0 |
+| `npx tsc --noEmit` (`npm run lint`) | `54eb205` clean | | **PASSED** (no output) | | ~5 s | 0 |
+| ESLint | | | **NOT EXECUTED: not configured** (`npm run lint` is `tsc --noEmit`; no ESLint config exists) | | | |
+| `next build` | `54eb205` clean | production build | **PASSED**, all routes generated | | ~30 s | 0 |
+| Browser E2E targeted g+i+j+k, run `7b65e415` | `aa58dd0`, only a new untracked docs file | isolated PG + OPcache, 1 worker | **PASSED 36/36**, 1.9 min | 0 | 1.9 min | 0 |
+| **Browser E2E FULL, run `b271a496`** | **`0f7af92`, `dirty:false`** | isolated PG, 3 `php -S` backends behind the pool, `next dev`, OPcache verified, `API_RATE_LIMIT_PER_MINUTE=600` (throw-away stack only) | **PASSED 43 expected / 43 passed / 0 failed / 0 skipped / 0 flaky**, retries 0 | 0 | 155 s run, 2.6 min | 0 |
+| Spec g alone, run `82579b12` | `66ea27d` clean | same | PASSED 1/1 (13.2 s), first proof that BD-04 fixed the owner reversal | 0 | | 0 |
+| Harness interrupt, run `c97e6946` | `0f7af92` | same, SIGTERM during RUNNING | exit **130**, phase INTERRUPTED, cleanup DONE (database dropped), 0 listeners, lock removed, 0 Playwright browser processes, only `ddp_test` left | n/a | | 130 |
+
+Manifests and reports: `apps/web/test-results/e2e-runs/<run id>/` (`manifest.json`, `results.json`, `junit.xml`; git-ignored). Playwright per-test artifacts are git-ignored and overwritten by later runs.
+
+### Classification of the two non-passing results of the earlier run `c58b2529`
+- Spec `g` (timeout 90 s): **application defect**, BD-04 (`platform_owner` got 403 on `GET /invoices`). The failure screenshot and trace of that run were overwritten by later runs, so the causal chain "Payments page rejects its whole load when invoices fail" was **not re-observed from the original artifacts**; it is supported by the code path (`loadPaymentsList` throws on a non-OK invoices response) and by the fix: the spec passes after BD-04 without any change to the Payments page.
+- Spec `i` (text not found): two **application defects** (stale simulated rows after Reset Simulation) plus a **test defect** (stale expectation after DM-3), fixed earlier; passes in runs `5b7fa65d`, `7b65e415`, `b271a496`.
+
+### Targeted TDD evidence (RED then GREEN)
+`InvoiceOwnerAuthorizationTest` RED 4/10 then 10/10; `ApiRateLimitCategoriesTest` RED 6 of 8 then 7/7; `me.test.ts` timeout tests RED then 12/12 (`me` + `role-sync` 25/25). Related regression after BD-04: `Invoice|Payment|Rbac|FinanceAccess|AuthMe|FinanceMetrics` 248 passed / 13 skipped / 0 failed (SQLite); after BD-05: `ApiRateLimit|LoginRateLimit|TrustedProxy|PosCheckoutTest|PosRefundTest|PaymentLifecycleTest|RbacRouteEnforcementTest` 82 passed.
+
+### Local OPcache measurements (not production-representative)
+See `docs/testing/PERFORMANCE_BUDGET_PROPOSAL.md`: `/api/health` median 1409 ms (P95 3487) without OPcache vs 57 ms (P95 77) with it; `/api/auth/me` unauthenticated 4609 vs 50 ms; `-d opcache.enable_cli=1` alone has no effect.
+
+### What this does not establish
+Business UAT (E6), hardware scanner/printer acceptance, production performance (no php-fpm / production-size P95), deployment OPcache and edge/proxy topology, security scans, backup/restore, and the opt-in 100-user benchmark are NOT EXECUTED. BD-01, BD-02, BD-03, BD-05 (values) and BD-06 are not approved.

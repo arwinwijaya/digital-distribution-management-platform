@@ -47,3 +47,11 @@ This tracker is the continuity anchor. If the session is interrupted, resume fro
 - **Performance / stability (C.1):** the E2E latency root cause was PHP OPcache silently not loaded (`/api/health` ≈97 ms with it); the harness now verifies OPcache. New findings C1-RATE-01, C1-RATE-02, C1-FE-01, C1-RBAC-01 are in `13_REMEDIATION_BACKLOG.md`; decisions in `12_BUSINESS_DECISION_REGISTER.md` (BD-04, BD-05, BD-06).
 - **Checkpoint status:** A DONE, B DONE, C NOT CLOSED, C.1 IN PROGRESS, D/E/F NOT STARTED. Non-POS module audit, Pocket `log.json` reconciliation, security/backup work and UAT remain not done. No E6 evidence exists.
 - **Not re-verified in this sync:** test counts and pass/fail results are carried from `docs/testing/TEST_EXECUTION_REPORT.md` and the run manifests; only the C1-RBAC-01 source facts (seeder grants `platform_owner` `edit` on `invoices`; `InvoiceController::index/show/pdf` check admin/finance/outlet only) were re-read directly from source.
+
+## Phase 3 update - 2026-12-04: release baseline certified; Checkpoint D started
+
+- **Git:** the previously uncommitted work is committed. Certified revision for the browser gate: `0f7af92` (`dirty:false`); backend/PG/Jest/tsc/build were run on `54eb205` (identical application code). Nothing was pushed to any remote.
+- **Checkpoint C = DONE, C.1 = DONE (repository / local runtime; production NOT verified).** Evidence: `docs/testing/TEST_EXECUTION_REPORT.md` Phase 3 addendum. G3 = PASS for the PostgreSQL suites listed there (Concurrency 30 tests, 0 skipped; parity 356 tests); G4 = PASS for the QA-4 browser suite (43/43, run `b271a496`). The opt-in 100-user benchmark and ESLint (not configured) are NOT EXECUTED and not reported as passed.
+- **Resolved:** BD-04 / C1-RBAC-01 (owner invoice access), request timeout on `/auth/me`, opt-in rate-limit categories with CORS-exposed `Retry-After`.
+- **Still open / separate statuses:** E6 business UAT, production performance (BD-06 budgets unverified), deployment readiness (OPcache and proxy topology), BD-01/02/03/05, Pocket reconciliation (the supported `pocketto-pi` lifecycle requires an independent review step and an npx download; not executed and `log.json` untouched).
+- **Checkpoint D:** see `13_REMEDIATION_BACKLOG.md`.

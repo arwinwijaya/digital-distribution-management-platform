@@ -24,7 +24,7 @@ class UpdateInvoiceTemplateRequest extends FormRequest
             'signer_title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'show_npwp' => ['sometimes', 'boolean'],
             'show_outlet_phone' => ['sometimes', 'boolean'],
-            'logo' => ['sometimes', 'file', 'max:2048', 'mimes:jpg,jpeg,png,svg', 'mimetypes:image/jpeg,image/png,image/svg+xml'],
+            'logo' => ['sometimes', 'file', 'max:2048', 'mimes:jpg,jpeg,png,svg', 'mimetypes:image/jpeg,image/png,image/svg+xml', new \App\Rules\PassiveSvg],
         ];
     }
 }

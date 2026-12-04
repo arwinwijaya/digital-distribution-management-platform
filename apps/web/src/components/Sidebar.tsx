@@ -3,72 +3,21 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { apiUrl, authHeaders, getStoredToken } from '@/lib/api';
+import { getStoredToken } from '@/lib/api';
+import { createRoleSynchronizer } from '@/lib/role-sync';
 import { useDummyStore } from '@/dummy/store';
 import { useRbacStore } from '@/store/useRbacStore';
-import type { RbacLevel } from '@/dummy/rbac';
 import NavIcon from '@/components/NavIcon';
 import { isNavigationItemActive, resolveNavigationHref, visibleNavigation } from '@/lib/navigation';
 
 type SidebarAuth = { role: string | null; authResolved: boolean; authenticated: boolean };
 type AuthChangeDetail = { token?: string | null; role?: string | null };
 
-type MeResponse = { role: string | null; rbac: Record<string, RbacLevel> | null };
-
-async function fetchCurrentMe(token: string): Promise<MeResponse> {
-  const response = await fetch(apiUrl('/auth/me'), { headers: authHeaders(token) });
-  if (!response.ok) return { role: null, rbac: null };
-  const body = await response.json();
-  return { role: body?.data?.role ?? null, rbac: body?.data?.rbac ?? null };
-}
-
 function authChangeDetail(event: Event): { token: string | null; hintedRole?: string | null } {
   const detail = (event as CustomEvent<AuthChangeDetail>).detail;
   return {
     token: detail?.token === undefined ? getStoredToken() : detail.token,
     hintedRole: detail?.role,
-  };
-}
-
-/**
- * Resolves the caller's role AND hydrates the RBAC store from `/auth/me`.
- *
- * The store is the single source of menu visibility; the server remains
- * authoritative (a hinted role renders immediately, then is reconciled).
- */
-function createRoleSynchronizer(
-  setRole: (role: string | null) => void,
-  setAuthResolved: (resolved: boolean) => void,
-  isActive: () => boolean,
-) {
-  let requestId = 0;
-  return (token: string | null, hintedRole?: string | null) => {
-    const currentRequest = ++requestId;
-    if (!token) {
-      setRole(null);
-      useRbacStore.getState().reset();
-      setAuthResolved(true);
-      return;
-    }
-
-    // Show the login response immediately, then let the server remain authoritative.
-    setRole(hintedRole ?? null);
-    setAuthResolved(Boolean(hintedRole));
-    fetchCurrentMe(token)
-      .then(({ role, rbac }) => {
-        if (isActive() && currentRequest === requestId) {
-          setRole(role);
-          useRbacStore.getState().hydrateFromMe(rbac, role);
-          setAuthResolved(true);
-        }
-      })
-      .catch(() => {
-        if (isActive() && currentRequest === requestId) {
-          setRole(null);
-          useRbacStore.getState().reset();
-          setAuthResolved(true);
-        }
-      });
   };
 }
 
@@ -82,7 +31,7 @@ function useSidebarAuth(): SidebarAuth {
 
     // Dummy ON resolves the role offline (from localStorage); dummy OFF asks /auth/me.
     const isDummy = useDummyStore.getState().isDummy;
-    const syncRole = createRoleSynchronizer(setRole, setAuthResolved, () => active);
+    const syncRole = createRoleSynchronizer({ setRole, setAuthResolved, isActive: () => active });
 
     const handleToken = (token: string | null, hintedRole?: string | null) => {
       if (!active) return;
@@ -111,6 +60,7 @@ function useSidebarAuth(): SidebarAuth {
     window.addEventListener('storage', handleStorageChange);
     return () => {
       active = false;
+      syncRole.cancel();
       window.removeEventListener('ddp-auth-change', handleAuthChange);
       window.removeEventListener('storage', handleStorageChange);
     };

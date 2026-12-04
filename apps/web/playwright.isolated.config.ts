@@ -9,7 +9,11 @@ export default defineConfig({
   workers: 1,
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['json', { outputFile: 'test-results/e2e-isolated.json' }]],
+  // scripts/e2e-isolated.sh sets E2E_RUN_DIR so every run writes its OWN reports next to its manifest; a report left by an
+  // earlier run can then never be mistaken for the current one. Without it (manual use) the legacy location is kept.
+  reporter: process.env.E2E_RUN_DIR
+    ? [['list'], ['json', { outputFile: `${process.env.E2E_RUN_DIR}/results.json` }], ['junit', { outputFile: `${process.env.E2E_RUN_DIR}/junit.xml` }]]
+    : [['list'], ['json', { outputFile: 'test-results/e2e-isolated.json' }]],
   outputDir: 'test-results/isolated-artifacts',
   use: {
     baseURL: process.env.E2E_BASE_URL,

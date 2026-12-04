@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { API, USERS, appAlert, expectNoPageOverflow, signIn, waitForPageSettled } from './helpers';
+import { API, USERS, appAlert, expectNoPageOverflow, openFromMenu, signIn, waitForPageSettled } from './helpers';
 
 test.describe('Scenario I - Dummy Mode isolation (browser-level request monitoring)', () => {
   test('simulated POS, inventory and audit work with zero API requests; reset; nothing leaks into Live Mode', async ({ page }) => {
@@ -20,22 +20,24 @@ test.describe('Scenario I - Dummy Mode isolation (browser-level request monitori
     await expect(page.getByText(/DUMMY-POS-/).first()).toBeVisible();
     await expect(page.getByText(/SIMULASI/).first()).toBeVisible();
 
-    // The same simulated state is visible elsewhere: inventory movement and audit event.
-    await page.goto('/inventory');
+    // The same simulated state is visible elsewhere: inventory movement and audit event. Simulated entities live in memory
+    // only (SYSTEM_DESIGN DM-1/DM-2: never serialized), so the pages are opened through the sidebar (client-side routing,
+    // as a user would). A full page load would rebuild the seeded simulation and lose the sale by design.
+    await openFromMenu(page, 'inventory', /\/inventory$/);
     await expect(page.getByText('Penjualan POS').first()).toBeVisible();
-    await page.goto('/audit-logs');
+    await openFromMenu(page, 'audit_logs', /\/audit-logs$/);
     await expect(page.getByText('pos.checkout').first()).toBeVisible();
 
-    // A module without simulation shows a notice and sends nothing.
-    await page.goto('/admin/orders');
-    await expect(page.getByText(/belum memiliki simulasi|diblokir/i).first()).toBeVisible();
-    expect(apiCalls, 'Dummy Mode must not send any request to the API').toEqual([]);
-
-    // Reset Simulation needs a confirmation and restores the seeded state.
+    // Reset Simulation needs a confirmation and restores the seeded state (same page, no reload).
     await page.getByTestId('dummy-reset').click();
     await page.getByRole('button', { name: 'Ya, reset' }).click();
-    await page.goto('/audit-logs');
     await expect(page.getByText('pos.checkout')).toHaveCount(0);
+
+    // A module without simulation shows a notice and sends nothing. (Pesanan is simulated since DM-3, so it cannot be the
+    // example any more; Supply Chain has no simulation.)
+    await page.goto('/admin/supply-chain');
+    await expect(page.getByText(/belum memiliki simulasi|diblokir/i).first()).toBeVisible();
+    expect(apiCalls, 'Dummy Mode must not send any request to the API').toEqual([]);
 
     // Back to Live Mode: the simulated sale did not move to the live system.
     await page.getByRole('switch', { name: /dummy/i }).click();

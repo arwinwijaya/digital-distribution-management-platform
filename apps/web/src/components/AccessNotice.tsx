@@ -12,8 +12,19 @@ import type { AdminAccess } from '@/lib/use-admin-access';
 export function accessNotice(access: AdminAccess, moduleName: string): string | null {
   if (!access.ready) return 'Memuat...';
   if (!access.token) return `Masuk terlebih dahulu untuk membuka ${moduleName}.`;
-  if (access.level === 'none') return `Peran Anda tidak memiliki akses ke ${moduleName}.`;
-  return null;
+  if (access.level !== 'none') return null;
+  // `none` is only a permission decision once the server has answered. A pending or failed /auth/me says nothing about
+  // the user's rights, so it must not be reported as "no access".
+  switch (access.rbacStatus) {
+    case 'ready':
+      return `Peran Anda tidak memiliki akses ke ${moduleName}.`;
+    case 'error':
+      return 'Hak akses Anda belum dapat dimuat (server sibuk atau tidak terjangkau). Mencoba lagi otomatis; muat ulang halaman jika berlanjut.';
+    case 'unauthenticated':
+      return `Sesi Anda tidak valid atau telah berakhir. Masuk kembali untuk membuka ${moduleName}.`;
+    default:
+      return 'Memuat hak akses...';
+  }
 }
 
 export default function AccessNotice({ message }: { message: string }) {

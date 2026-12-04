@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import AccessNotice, { accessNotice } from '@/components/AccessNotice';
 import { Button, Card, EmptyState, Input, PageHeader, Table } from '@/components/ui';
 import { useAdminAccess } from '@/lib/use-admin-access';
+import { useDummyStore } from '@/dummy/store';
 import type { ListMeta } from '@/lib/admin-api';
 import { loadAuditLogs, type AuditEvent } from './api';
 
@@ -19,6 +20,7 @@ export default function AuditLogsPage() {
   const [entityType, setEntityType] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const simulation = useDummyStore((state) => state.dummyEntities);
   const notice = accessNotice(access, 'Audit Log');
 
   const load = useCallback(async (token: string, nextPage: number) => {
@@ -35,9 +37,11 @@ export default function AuditLogsPage() {
     }
   }, [action, entityType]);
 
+  // In Dummy Mode the rows come from the in-memory simulation. Reload when it changes (a sale, Reset Simulation) so the
+  // page never keeps showing rows that no longer exist.
   useEffect(() => {
     if (!notice && access.token) void load(access.token, page);
-  }, [notice, access.token, page, load]);
+  }, [notice, access.token, page, load, simulation]);
 
   return (
     <div className="mx-auto max-w-6xl">

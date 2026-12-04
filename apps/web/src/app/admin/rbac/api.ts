@@ -6,9 +6,8 @@
  * error parsing and the post-save refresh. `fetchMe` hydrates the caller's
  * role + 24-key map so the page can gate on `canRead('rbac_matrix')`.
  */
-import { apiUrl, authHeaders } from '@/lib/api';
 import { useRbacStore, type RbacCell, type RbacMatrix } from '@/store/useRbacStore';
-import { MENU_KEYS, ROLES, type RbacLevel } from '@/dummy/rbac';
+import { MENU_KEYS, ROLES } from '@/dummy/rbac';
 
 // Canonical display order — re-exported so the page never imports the fixture
 // module directly (the store remains the single RBAC seam).
@@ -44,18 +43,10 @@ export const MENU_LABELS: Record<string, string> = {
 /** The three selectable levels, in ascending order. */
 export const LEVELS = ['none', 'read', 'edit'] as const;
 
-export interface Me {
-  role: string | null;
-  rbac: Record<string, RbacLevel> | null;
-}
+export type { Me } from '@/lib/me';
 
-/** Load the caller's role + RBAC map from `GET /auth/me`. */
-export async function fetchMe(token: string): Promise<Me> {
-  const response = await fetch(apiUrl('/auth/me'), { headers: authHeaders(token) });
-  if (!response.ok) return { role: null, rbac: null };
-  const body = await response.json();
-  return { role: body?.data?.role ?? null, rbac: body?.data?.rbac ?? null };
-}
+/** Load the caller's role + RBAC map from `GET /auth/me` (shared single-flight request, see `@/lib/me`). */
+export { fetchMe } from '@/lib/me';
 
 /** Load the full 7-role matrix into the store; returns it. */
 export async function loadMatrix(token: string): Promise<RbacMatrix> {

@@ -1,7 +1,7 @@
 import { accessNotice } from './AccessNotice';
 import type { AdminAccess } from '@/lib/use-admin-access';
 
-const access = (overrides: Partial<AdminAccess> = {}): AdminAccess => ({ ready: true, token: 't', isDummy: false, level: 'edit', ...overrides });
+const access = (overrides: Partial<AdminAccess> = {}): AdminAccess => ({ ready: true, token: 't', isDummy: false, level: 'edit', rbacStatus: 'ready', ...overrides });
 
 describe('accessNotice', () => {
   it('asks the page to wait until the session is hydrated', () => {
@@ -29,5 +29,26 @@ describe('accessNotice', () => {
 
   it('returns null for a normal live session', () => {
     expect(accessNotice(access(), 'Kasir / POS')).toBeNull();
+  });
+
+  describe('a missing permission map is only "no access" once the server has answered', () => {
+    it('shows a loading message, not a denial, while /auth/me is pending or not yet asked', () => {
+      expect(accessNotice(access({ level: 'none', rbacStatus: 'loading' }), 'Persediaan')).toBe('Memuat hak akses...');
+      expect(accessNotice(access({ level: 'none', rbacStatus: 'idle' }), 'Persediaan')).toBe('Memuat hak akses...');
+    });
+
+    it('shows a recoverable error, not a denial, when /auth/me failed (429, 5xx, network)', () => {
+      const message = accessNotice(access({ level: 'none', rbacStatus: 'error' }), 'Persediaan');
+      expect(message).toContain('belum dapat dimuat');
+      expect(message).not.toContain('tidak memiliki akses');
+    });
+
+    it('asks to sign in again when the session was rejected', () => {
+      expect(accessNotice(access({ level: 'none', rbacStatus: 'unauthenticated' }), 'Persediaan')).toContain('Masuk kembali');
+    });
+
+    it('does not hide a page whose permission is already known just because a later refresh failed', () => {
+      expect(accessNotice(access({ level: 'read', rbacStatus: 'error' }), 'Persediaan')).toBeNull();
+    });
   });
 });

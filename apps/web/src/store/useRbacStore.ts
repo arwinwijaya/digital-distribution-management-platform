@@ -27,13 +27,22 @@ export interface RbacCell {
   level: RbacLevel;
 }
 
+/**
+ * Where the caller's own permission map stands. A missing map is only a permission decision when the status is `ready`.
+ * `idle`/`loading`: not asked yet or request pending. `error`: the server could not be asked (429/5xx/network), the map
+ * is unknown, NOT empty. `unauthenticated`: the session was rejected.
+ */
+export type RbacStatus = 'idle' | 'loading' | 'ready' | 'error' | 'unauthenticated';
+
 export interface RbacState {
+  status: RbacStatus;
   role: string | null;
   /** Caller's own 24-key map (from /auth/me or dummy). */
   map: RoleMap | null;
   /** Full 7-role matrix (admin page). Null until loaded. */
   matrix: RbacMatrix | null;
 
+  setStatus: (status: RbacStatus) => void;
   hydrateFromMe: (rbac: Record<string, RbacLevel> | null | undefined, role: string | null) => void;
   loadFromServer: (token: string) => Promise<void>;
   save: (token: string, cells: RbacCell[]) => Promise<void>;
@@ -75,16 +84,19 @@ function parseError(data: unknown, fallback: string): string {
 }
 
 export const useRbacStore = create<RbacState>()((set, get) => ({
+  status: 'idle',
   role: null,
   map: null,
   matrix: null,
 
+  setStatus: (status) => set({ status }),
+
   hydrateFromMe: (rbac, role) => {
     if (isDummy()) {
-      set({ role, map: getDummyMatrix(role) });
+      set({ role, map: getDummyMatrix(role), status: 'ready' });
       return;
     }
-    set({ role, map: normalizeMap(rbac) });
+    set({ role, map: normalizeMap(rbac), status: 'ready' });
   },
 
   loadFromServer: async (token) => {
@@ -154,5 +166,5 @@ export const useRbacStore = create<RbacState>()((set, get) => ({
 
   canEdit: (menuKey) => get().levelFor(menuKey) === 'edit',
 
-  reset: () => set({ role: null, map: null, matrix: null }),
+  reset: () => set({ status: 'idle', role: null, map: null, matrix: null }),
 }));

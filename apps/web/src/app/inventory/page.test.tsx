@@ -1,6 +1,8 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installDummy } from '@/dummy/install';
+import { simAudit } from '@/dummy/sim-store';
 import { useDummyStore } from '@/dummy/store';
 import { useRbacStore } from '@/store/useRbacStore';
 import { getDummyMatrix } from '@/dummy/rbac';
@@ -100,6 +102,37 @@ describe('Audit Log page', () => {
     mockApi();
     render(<AuditLogsPage />);
     expect(await screen.findByRole('status')).toHaveTextContent('tidak memiliki akses');
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('Reset Simulation refreshes the open page (regression: stale simulated rows stayed on screen)', () => {
+  it('Audit Log drops simulated events once the simulation is reset, with no live API call', async () => {
+    installDummy();
+    useDummyStore.getState().toggle();
+    simAudit('pos.checkout', 'order', 'DUMMY-1', { total: '10.00' });
+    mockApi();
+    render(<AuditLogsPage />);
+    expect(await screen.findByText('pos.checkout')).toBeInTheDocument();
+
+    act(() => useDummyStore.getState().regenerate());
+    await waitFor(() => expect(screen.queryByText('pos.checkout')).not.toBeInTheDocument());
+    expect(calls).toHaveLength(0);
+  });
+
+  it('Persediaan shows a simulated sale movement and drops it once the simulation is reset', async () => {
+    installDummy();
+    useDummyStore.getState().toggle();
+    const before = useDummyStore.getState().dummyEntities;
+    const { dummyPosCheckout } = await import('@/dummy/pos');
+    dummyPosCheckout({ items: [{ product_id: 1, quantity: 1 }], payment_method: 'cash', amount_received: '999999999', fulfillment: 'handover', idempotency_key: 'reset-1' } as never);
+    expect(useDummyStore.getState().dummyEntities).not.toBe(before);
+    mockApi();
+    render(<InventoryPage />);
+    expect((await screen.findAllByText('Penjualan POS')).length).toBeGreaterThan(0);
+
+    act(() => useDummyStore.getState().regenerate());
+    await waitFor(() => expect(screen.queryByText('Penjualan POS')).not.toBeInTheDocument());
     expect(calls).toHaveLength(0);
   });
 });

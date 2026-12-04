@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import AccessNotice, { accessNotice } from '@/components/AccessNotice';
 import { Button, Card, EmptyState, Input, PageHeader, Select, Table } from '@/components/ui';
 import { useAdminAccess } from '@/lib/use-admin-access';
+import { useDummyStore } from '@/dummy/store';
 import { newIdempotencyKey, type ListMeta } from '@/lib/admin-api';
 import { MOVEMENT_LABEL, loadBalances, loadMovements, recordMovement, type MovementInput, type StockBalance, type StockMovement } from './api';
 
@@ -12,6 +13,7 @@ const EMPTY_DRAFT: Draft = { type: 'stock_in', quantity: '', reason: '' };
 
 export default function InventoryPage() {
   const access = useAdminAccess('admin_products');
+  const simulation = useDummyStore((state) => state.dummyEntities);
   const notice = accessNotice(access, 'Persediaan');
   const canEdit = access.level === 'edit';
 
@@ -41,9 +43,11 @@ export default function InventoryPage() {
     }
   }, [search, balancePage, movementPage]);
 
+  // In Dummy Mode the balances and ledger come from the in-memory simulation: reload when it changes (a sale, Reset
+  // Simulation) so the page never keeps showing rows that no longer exist.
   useEffect(() => {
     if (!notice && access.token) void refresh(access.token);
-  }, [notice, access.token, refresh]);
+  }, [notice, access.token, refresh, simulation]);
 
   async function submit() {
     if (!access.token || !selected) return;

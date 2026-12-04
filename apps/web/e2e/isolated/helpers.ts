@@ -58,6 +58,18 @@ export async function waitForMenu(page: Page, timeout = 60_000): Promise<number>
   return elapsed;
 }
 
+/**
+ * Navigate the way a user does: click a sidebar item (client-side routing, no page load). Needed wherever in-memory
+ * state must survive the navigation, e.g. Dummy Mode simulation (never serialized by design).
+ */
+export async function openFromMenu(page: Page, menuId: string, url: RegExp): Promise<void> {
+  const hamburger = page.getByRole('button', { name: 'Buka menu' });
+  const link = page.locator(`aside nav[aria-label="Menu utama"] a[data-menu-id="${menuId}"]:visible`);
+  if (await hamburger.isVisible() && !(await link.isVisible())) await hamburger.click();
+  await link.click();
+  await expect(page).toHaveURL(url);
+}
+
 const sessionTokens = new Map<string, string>();
 
 /**

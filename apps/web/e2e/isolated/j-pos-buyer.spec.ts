@@ -21,7 +21,7 @@ async function latestReceipt(): Promise<{ buyer: { type: string; name: string; p
   return receipt.json.data;
 }
 
-test.describe.serial('D3 - POS buyer identity (walk-in metadata and outlet buyer)', () => {
+test.describe('D3 - POS buyer identity (walk-in metadata and outlet buyer)', () => {
   test('walk-in name and phone are stored with the sale and the receipt prints the name only', async ({ page }) => {
     await signIn(page, USERS.admin, '/pos');
     await scan(page, 'E2E-TEH');

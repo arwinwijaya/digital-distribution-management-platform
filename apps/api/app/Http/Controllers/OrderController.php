@@ -370,8 +370,14 @@ class OrderController extends Controller
 
     public function cancel(CancelOrderRequest $request, int $id): JsonResponse
     {
-        $invoice = $this->invoiceService->cancelOrder($id);
-        app(\App\Services\AuditLogService::class)->record('order.cancelled', 'order', $id, ['invoice_status' => $invoice->status]);
+        $reason = $request->validated('reason');
+        $result = $this->invoiceService->cancelOrder($id, $request->user(), $reason);
+        $invoice = $result['invoice'];
+        app(\App\Services\AuditLogService::class)->record('order.cancelled', 'order', $id, [
+            'invoice_status' => $invoice->status,
+            'reason' => $reason,
+            'restored_units' => $result['restored_units'],
+        ], 'success', $request->user()->id);
 
         return response()->json([
             'status' => 'success',

@@ -28,6 +28,9 @@ class StockLedgerService
 
     public const POS_REFUND = 'pos_refund';
 
+    /** BD-08: compensating movement written when a valid B2B cancellation releases previously deducted stock. */
+    public const ORDER_CANCELLATION = 'order_cancellation';
+
     /**
      * Manual movement under a row lock. `stock_in`/`stock_out` take a positive
      * quantity; `adjustment` takes a signed non-zero change. A retried
@@ -91,6 +94,53 @@ class StockLedgerService
             $product->save();
 
             return $this->mirror($product, self::POS_REFUND, abs($quantity), $referenceType, $referenceId, $userId, $reason);
+        });
+    }
+
+    /**
+     * BD-08: compensate the stock a B2B order actually consumed. Driven by the ledger, not by the order status: every
+     * `order_deduction` row of the order that has no compensation yet is reversed by one `order_cancellation` row that
+     * points at it (`reverses_movement_id`, unique), so an order that never touched stock restores nothing and a row can
+     * be reversed at most once, even under a race. Products are locked in ascending id order (same order as order
+     * creation) and the call must run inside the caller's transaction so the cancellation commits or rolls back as one.
+     *
+     * @return int units returned to stock
+     */
+    public function compensateOrderDeductions(int $orderId, ?int $userId, string $reason): int
+    {
+        return DB::transaction(function () use ($orderId, $userId, $reason): int {
+            $originals = StockMovement::query()
+                ->where('type', self::ORDER_DEDUCTION)
+                ->where('reference_type', 'order')
+                ->where('reference_id', $orderId)
+                ->where('quantity_change', '<', 0)
+                ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('stock_movements as compensation')->whereColumn('compensation.reverses_movement_id', 'stock_movements.id'))
+                ->orderBy('product_id')
+                ->orderBy('id')
+                ->get();
+
+            $units = 0;
+            foreach ($originals as $original) {
+                $quantity = abs((int) $original->quantity_change);
+                $product = Product::lockForUpdate()->findOrFail($original->product_id);
+                $product->stock_quantity = (int) $product->stock_quantity + $quantity;
+                $product->save();
+
+                StockMovement::create([
+                    'product_id' => $product->id,
+                    'type' => self::ORDER_CANCELLATION,
+                    'quantity_change' => $quantity,
+                    'balance_after' => (int) $product->stock_quantity,
+                    'reference_type' => 'order',
+                    'reference_id' => $orderId,
+                    'reverses_movement_id' => $original->id,
+                    'reason' => mb_substr($reason, 0, 255),
+                    'user_id' => $userId,
+                ]);
+                $units += $quantity;
+            }
+
+            return $units;
         });
     }
 

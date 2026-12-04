@@ -12,7 +12,7 @@ class StockMovement extends Model
 
     protected $fillable = [
         'product_id', 'type', 'quantity_change', 'balance_after', 'reference_type',
-        'reference_id', 'reason', 'user_id', 'idempotency_key',
+        'reference_id', 'reverses_movement_id', 'reason', 'user_id', 'idempotency_key',
     ];
 
     public function product(): BelongsTo

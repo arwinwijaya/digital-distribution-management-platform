@@ -173,6 +173,35 @@ final class PaymentConcurrencyHarness
     }
 
     /**
+     * BD-08 fixture: a NEW B2B order for 3 units whose stock was already deducted (10 -> 7, ledger row written exactly as
+     * order creation does), plus two admins that cancel it and one that adjusts stock concurrently.
+     *
+     * @return array{order: Order, product: Product, original_movement_id: int, users: array<string, User>}
+     */
+    public function createB2bCancellationFixture(): array
+    {
+        $users = [];
+        foreach (['cancel_a' => 'admin', 'cancel_b' => 'admin', 'stocker' => 'admin'] as $key => $role) {
+            $user = User::factory()->make(['email' => 'bc-'.$key.'@example.test', 'password' => Hash::make('password123'), 'role' => $role]);
+            $this->save($user);
+            $users[$key] = $user;
+        }
+        $outlet = Outlet::factory()->make(['is_active' => true]);
+        $this->save($outlet);
+        $product = Product::factory()->make(['stock_quantity' => 7, 'price' => 30000, 'is_active' => true]);
+        $this->save($product);
+        $order = new Order(['order_id' => 'ORD-RACE-CANCEL', 'outlet_id' => $outlet->id, 'status' => 'New', 'total_amount' => 90000, 'paid_amount' => 0, 'idempotency_key' => 'race-cancel-order']);
+        $this->save($order);
+        $this->save(new OrderItem(['order_id' => $order->id, 'product_id' => $product->id, 'product_name_snapshot' => 'Race item', 'quantity' => 3, 'unit_price' => 30000, 'subtotal' => 90000]));
+        $movementId = DB::connection(self::CONNECTION)->table('stock_movements')->insertGetId([
+            'product_id' => $product->id, 'type' => 'order_deduction', 'quantity_change' => -3, 'balance_after' => 7,
+            'reference_type' => 'order', 'reference_id' => $order->id, 'reason' => 'Pesanan ORD-RACE-CANCEL', 'created_at' => now(),
+        ]);
+
+        return ['order' => $order, 'product' => $product, 'original_movement_id' => (int) $movementId, 'users' => $users];
+    }
+
+    /**
      * Fixture for POS CHECKOUT races: a provisioned technical seller, one purchasable product and two admin cashiers.
      * Payment methods and the POS sales channel come from the migrations, exactly as in production.
      *

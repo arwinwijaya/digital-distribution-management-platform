@@ -16,6 +16,6 @@ class CancelOrderRequest extends FormRequest
 
     public function rules(): array
     {
-        return [];
+        return ['reason' => ['sometimes', 'nullable', 'string', 'max:255']];
     }
 }

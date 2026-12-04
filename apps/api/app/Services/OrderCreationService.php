@@ -274,6 +274,8 @@ class OrderCreationService
     /** @param array<int, array<string, int|float>> $items */
     private function reservePreparedProducts(array $items): void
     {
+        // Ascending product id: the same lock order as the cancellation compensation, so the two can never deadlock.
+        usort($items, fn (array $a, array $b): int => $a['product_id'] <=> $b['product_id']);
         foreach ($items as $item) {
             $product = Product::lockForUpdate()->findOrFail($item['product_id']);
             $product->stock_quantity -= (int) $item['quantity'];

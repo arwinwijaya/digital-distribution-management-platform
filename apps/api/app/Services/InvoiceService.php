@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Exceptions\PosOrderNotB2bException;
+use App\Models\Delivery;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -60,12 +62,20 @@ class InvoiceService
      * the order status directly (no invoice row). The caller may pass a
      * cancelled order as a placeholder invoice variant is never used.
      */
-    public function cancelOrder(int $orderId): Invoice
+    /**
+     * Cancel a B2B order (BD-08). Status change, invoice cancellation, delivery closure and the compensating stock
+     * movements are ONE transaction. Stock is restored only from the actual `order_deduction` ledger history, and only
+     * while the goods are still in the warehouse: a delivery that started (or was delivered / failed after starting)
+     * blocks the cancellation, because dispatched goods need the return workflow, not a silent restock.
+     *
+     * @return array{invoice: Invoice, restored_units: int}
+     */
+    public function cancelOrder(int $orderId, ?User $actor = null, ?string $reason = null): array
     {
         // Reject POS before the transaction locks any row.
         PosOrderNotB2bException::assertB2bId($orderId);
 
-        return DB::transaction(function () use ($orderId): Invoice {
+        return DB::transaction(function () use ($orderId, $actor, $reason): array {
             $order = Order::query()->lockForUpdate()->findOrFail($orderId);
             PosOrderNotB2bException::assertB2b($order);
 
@@ -82,7 +92,8 @@ class InvoiceService
                 if ($order->payments()->exists()) {
                     throw new ConflictHttpException('Orders with payment rows cannot be cancelled.');
                 }
-                $order->recordStatus('Cancelled', 'Order cancelled before invoice creation');
+                $restored = $this->releaseWarehouseGoods($order, $actor, $reason);
+                $order->recordStatus('Cancelled', $this->cancellationNote('Order cancelled before invoice creation', $reason));
 
                 // Return a transient Invoice-like placeholder that satisfies the
                 // Invoice return type so callers can still format a response.
@@ -99,7 +110,7 @@ class InvoiceService
                 $placeholder->id = 0;
                 $placeholder->exists = false;
 
-                return $placeholder;
+                return ['invoice' => $placeholder, 'restored_units' => $restored];
             }
 
             if ($order->payments()->exists()) {
@@ -112,14 +123,48 @@ class InvoiceService
                 throw new ConflictHttpException('The order cannot be cancelled in its current state.');
             }
 
+            $restored = $this->releaseWarehouseGoods($order, $actor, $reason);
             $invoice->update([
                 'status' => Invoice::CANCELLED,
                 'balance_amount' => 0,
             ]);
-            $order->recordStatus('Cancelled', 'Invoice cancelled by admin');
+            $order->recordStatus('Cancelled', $this->cancellationNote('Invoice cancelled by admin', $reason));
 
-            return $invoice->fresh();
+            return ['invoice' => $invoice->fresh(), 'restored_units' => $restored];
         });
+    }
+
+    /**
+     * Inside the cancellation transaction: refuse when the goods already left the warehouse, close a delivery that has
+     * not started, then return the order's deducted stock through the ledger. Returns the units restored.
+     */
+    private function releaseWarehouseGoods(Order $order, ?User $actor, ?string $reason): int
+    {
+        $delivery = Delivery::query()->where('order_id', $order->id)->lockForUpdate()->first();
+        if ($order->status === 'Delivered') {
+            throw new ConflictHttpException('The goods were already delivered. Use the return workflow instead of cancelling this order.');
+        }
+        if ($delivery !== null) {
+            $dispatched = $delivery->started_at !== null || in_array($delivery->status, [Delivery::IN_PROGRESS, Delivery::DELIVERED], true);
+            if ($dispatched) {
+                throw new ConflictHttpException('The goods have already left the warehouse. Use the return workflow instead of cancelling this order.');
+            }
+            if ($delivery->status === Delivery::ASSIGNED && $actor !== null) {
+                $delivery->failure_reason = 'Pesanan dibatalkan sebelum pengiriman dimulai';
+                $delivery->transitionTo(Delivery::FAILED, $actor, ['failure_reason' => $delivery->failure_reason], 'Order cancelled before dispatch');
+            }
+        }
+
+        return app(StockLedgerService::class)->compensateOrderDeductions(
+            $order->id,
+            $actor?->id,
+            $this->cancellationNote('Pembatalan pesanan '.$order->order_id, $reason),
+        );
+    }
+
+    private function cancellationNote(string $base, ?string $reason): string
+    {
+        return $reason !== null && trim($reason) !== '' ? $base.': '.trim($reason) : $base;
     }
 
     /** @return array<string, mixed> */

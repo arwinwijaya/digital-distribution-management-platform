@@ -21,6 +21,8 @@ export const MOVEMENT_LABEL: Record<string, string> = {
   stock_out: 'Stok keluar',
   adjustment: 'Penyesuaian',
   order_deduction: 'Pesanan (pengurangan)',
+  order_cancellation: 'Pembatalan pesanan (stok kembali)',
+  pos_refund: 'Refund POS (stok kembali)',
   pos_sale: 'Penjualan POS',
 };
 

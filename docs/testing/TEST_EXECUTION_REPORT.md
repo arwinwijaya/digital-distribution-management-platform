@@ -118,3 +118,29 @@ See `docs/testing/PERFORMANCE_BUDGET_PROPOSAL.md`: `/api/health` median 1409 ms 
 
 ### What this does not establish
 Business UAT (E6), hardware scanner/printer acceptance, production performance (no php-fpm / production-size P95), deployment OPcache and edge/proxy topology, security scans, backup/restore, and the opt-in 100-user benchmark are NOT EXECUTED. BD-01, BD-02, BD-03, BD-05 (values) and BD-06 are not approved.
+
+
+## Phase 4 - Checkpoint D certification (2026-12-04, candidate `81ae2f5`, working tree clean)
+
+Code commits since the previous certified baseline `0f7af92`: `e637786` (owner read parity), `efd451a` (BD-07 matrix-granular owner writes, audit-log immutability, settings history), `f5277e0` (BD-08 stock compensation + additive migration + PostgreSQL race tests), `e4f703f` (frontend parity), then documentation commits `3081d10`, `779f99e`, `81ae2f5`. Every run below was executed sequentially on `81ae2f5` (`git status` clean before each run; no other heavy workload ran concurrently).
+
+| Run | Engine / env | Result | Skips | Duration |
+|---|---|---|---|---|
+| Backend full `phpunit` | SQLite in-memory (`phpunit.xml.dist`) | **PASSED 1090 tests, 7215 assertions, 0 failed**, 8 pre-existing PHPUnit deprecations | **28** (PostgreSQL-only race tests and the opt-in benchmark; they run in the next two rows) | 27:50 |
+| PostgreSQL parity `--testsuite Unit,Feature` | isolated `ddp-pgtest` (postgres:16-alpine, tmpfs, 127.0.0.1), DB `ddp_test` | **PASSED 1055 tests, 7170 assertions, 0 failed** | **0** | 19:18 |
+| PostgreSQL `--testsuite Concurrency` | same; random `ddp_payment_race_<hex>` databases created and dropped by the harness | **PASSED 32 tests, 198 assertions** (30 earlier + 2 new BD-08 races) | **0** | 5:04 |
+| Jest full | jsdom + `order-flow` HTTP suite | **PASSED 125 suites, 1002 tests** | 0 | 289 s |
+| `npx tsc --noEmit` (`npm run lint`) | | **PASSED** | | ~17 s |
+| ESLint | | **NOT EXECUTED: not configured** (no ESLint config exists; `npm run lint` is `tsc --noEmit`) | | |
+| `next build` | production build | **PASSED** | | ~1 min |
+| **Browser E2E FULL, run `f86485b1`** | isolated QA-4 stack (throw-away `ddp_e2e_f86485b1`, 3 `php -S` backends behind the pool, `next dev`, OPcache verified, `API_RATE_LIMIT_PER_MINUTE=600` for that stack only), 1 worker | **PASSED 43 / 43, 0 failed, 0 skipped**, manifest `git.commit=81ae2f5`, `dirty:false`, result `PASSED`, cleanup `DONE` (database dropped) | 0 | 3.8 min |
+
+Manifest and reports: `apps/web/test-results/e2e-runs/f86485b1/` (git-ignored).
+
+### TDD evidence (RED then GREEN)
+- `PlatformOwnerWriteAuthorizationTest`: 6 of 18 failed before the change (plus one test-data error), 19/19 after. `AdminGovernanceAuthorizationTest`: 3 of 9 failed (settings previous values, audit immutability), 9/9 after. `B2bOrderCancellationInventoryTest`: 10 of 13 failed, 13/13 after. Web: `operations` and `data-intelligence` owner tests failed, then 32/32.
+- Related suites after each change: 447 (authorization), 166 (audit/settings/POS delivery/RBAC), 208 (cancellation/invoice/pilot/delivery) tests, all green; BD-08 and BD-07 feature suites also green on PostgreSQL (55 tests).
+- Migration `2026_12_05_000001` ran up, `rollback --step=1`, up again on a scratch SQLite file; it also runs in `migrate:fresh` on PostgreSQL (every PostgreSQL run above). A `migrate:rollback` on PostgreSQL was not executed separately.
+
+### What this run does not establish
+The browser E2E suite does not drive the new owner write actions or the cancellation flow; those are covered at API level (SQLite and PostgreSQL). Business UAT (E6), hardware, production-size performance, deployment OPcache/proxy topology, security scanning, backup/restore remain NOT EXECUTED here (Checkpoint E tracks them).

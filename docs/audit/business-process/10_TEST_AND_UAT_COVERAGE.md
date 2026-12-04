@@ -33,6 +33,25 @@ Status: **In Progress**. This inventory reflects source files inspected, not tes
 
 These filenames are not evidence of actual scenario coverage until their contents are inspected. None were executed. The Dummy Mode *implementation* (`pos.ts`) has now been read directly (table above), but these are separate frontend *test* files exercising `page.tsx`/live-vs-dummy branching, not the simulator itself, and remain unread.
 
+## Executed evidence added 2026-12-03, synced 2026-12-04
+
+Details and commands: `docs/testing/TEST_EXECUTION_REPORT.md`. The "Executed? No" columns above describe the original audit read and are kept for history; the statements below supersede them where stated.
+
+| Area | Test / run | Result | Level |
+|---|---|---|---|
+| Backend POS/reporting/RBAC/proxy (SQLite) | Run B0 (13 classes) / B1 (+ `PosWalkInBuyerTest`) | 128 passed / 143 passed, 0 failed, 0 skipped | E4 |
+| Backend on PostgreSQL | POS/reporting/RBAC classes | 136 tests, 979 assertions, 0 skipped | E4 |
+| PG concurrency | `Concurrency` suite (incl. `PosRefundConcurrencyTest`, `PosDeliveryConcurrencyTest`) | 24/24, 130 assertions, 0 skipped | E4 |
+| PG concurrency (new) | `PosCheckoutConcurrencyTest` | 6/6 after fixing a real defect | E4 |
+| Frontend POS Jest (RV-13..16) | `page`, `noncash`, `refund`, `delivery` | PASS | E4 |
+| Frontend D3 | `walkin.test.tsx` 4, `dummy/pos-walkin.test.ts` 5 | PASS | E4 |
+| Frontend C.1 | `me.test.ts` 10, `role-sync.test.ts` 13, `AccessNotice.test.ts` 10, `inventory/page.test.tsx` Reset regressions 2 | PASS; full web suite 125 suites / 996 tests | E4 |
+| Backend C.1 | `ApiRateLimitConfigTest` | 2/2 | E4 |
+| Harness | `node --test scripts/e2e-lifecycle.test.js` | 11/11 (SIGTERM/repeat-cleanup live path not executed) | E4 |
+| Browser E2E | Run `c58b2529`: a 2/2, b 1/1, d 4/4, j 5/5, k 23/23, i 6/7, g 0/1; `5b7fa65d`: i 7/7 | 41/43 full run; gate G4 **PENDING** | E5 (partial) |
+
+Still without evidence: other modules' backend suites (full `php artisan test` not run), `products/page.test.tsx` is FLAKY under load, security scans, backup/restore, production-size performance, hardware scanner/printer, and every E6 business acceptance.
+
 ## Business-user acceptance and UAT
 
 - `docs/pocket/spec/2026-11-29-kasir-pos-module/lifecycle.json` records `approval: APPROVED`, `status: IN_PROGRESS`, and `proof_ref: null`; design approval exists, but there is no linked acceptance proof in this lifecycle record.

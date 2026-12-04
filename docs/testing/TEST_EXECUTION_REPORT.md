@@ -67,6 +67,19 @@ Same idempotency key, different payload, two simultaneous requests: the loser hi
 
 Not proven: why `npx` added 40–85 s while the host was slow (not reproduced under synthetic CPU or disk load). `node ../../node_modules/jest/bin/jest.js` avoids the wrapper.
 
-### Browser E2E (Checkpoint C)
+### Browser E2E (Checkpoint C / C.1)
 
-Status: **NOT EXECUTED.** The first QA-4 baseline run was stopped by Claude Code's memory-pressure guard (host ~4.4 GB free of 31.7 GB) before any result was produced. `j-pos-buyer.spec.ts` and `k-navigation.spec.ts` are written and unexecuted. Orphaned test-owned servers (ports 8091/3101) were identified by start time and command line and stopped; the run's temporary database was already gone. G4 stays PENDING.
+Environment: isolated QA-4 stack (throw-away `ddp_e2e_*` DB on `ddp-pgtest`, 3 PHP backends behind a pool, `next dev`), Playwright 1.48 / Edge, 1 worker, **PHP OPcache verified active by the harness**, `API_RATE_LIMIT_PER_MINUTE=600` for the throw-away stack only. Every run has a manifest and lifecycle phases under `apps/web/test-results/e2e-runs/<id>/`.
+
+| Run | Result | Note |
+|---|---|---|
+| `10fd81e0` (OPcache NOT active) | 37 passed / 5 failed / 1 not run | Failures were latency (API 2-20 s per request) plus the "no access while /auth/me pending" UI defect. |
+| `478078dd` (OPcache active, limiter 60) | 38 passed / 4 failed / 1 not run | Latency gone (calls 150-700 ms). Revealed: 429 from the 60/min limiter (d-E, j), stale rows after Reset Simulation (i), owner 403 on invoices (g). |
+| `c58b2529` (OPcache active, limiter 600) | **41 passed / 2 failed**, 5.2 min | Failures: g (owner invoices 403, open product defect), i (stale spec expectation after DM-3). |
+| `5b7fa65d` spec `i` only, after spec correction | 7/7 passed | Subset run, not a full run. |
+
+Per-spec (run `c58b2529`): a 2/2, b 1/1, d 4/4, i 6/7 at that time (7/7 afterwards), j 5/5, k 23/23, g 0/1. Gate G4 stays **PENDING**: a final full run is required after the owner decides C1-RBAC-01. Gate G3 must be re-evidenced on the final tree (Checkpoint F).
+
+Jest: full web suite 125 suites / 996 tests green after the changes; new tests: `lib/me.test.ts` (10), `lib/role-sync.test.ts` (13), `AccessNotice.test.ts` (10), `inventory/page.test.tsx` Reset-refresh regressions (2, verified RED without the fix). PHPUnit: `ApiRateLimitConfigTest` 2/2, Pint clean on changed PHP. Harness: `node --test scripts/e2e-lifecycle.test.js` 11/11.
+
+Not executed: interrupt-path (SIGTERM) and repeated-cleanup live tests of the harness (covered by unit tests only).

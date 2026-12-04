@@ -17,6 +17,18 @@ Status: **In Progress — initial POS baseline only.** The matrix deliberately c
 
 ## Evidence status and interpretation
 - `E0`: no implementation evidence; `E1`: documentation/project-memory only; `E2`: source inspected; `E3`: source mapped to an existing test inspected (but not executed); `E4`: isolated automated test newly executed; `E5`: real-browser E2E newly executed; `E6`: formal business-user acceptance.
-- These are evidence categories, not compliance scores. **The 2026-12-03 remediation continuation produced E4 evidence only** (see `docs/testing/TEST_EXECUTION_REPORT.md`); other rows stay at their stated E2/E3 level until updated individually. No E5/E6 evidence exists.
+- These are evidence categories, not compliance scores. **The 2026-12-03 remediation continuation produced E4 evidence only** (see `docs/testing/TEST_EXECUTION_REPORT.md`); other rows stay at their stated E2/E3 level until updated individually. No E5/E6 evidence exists. *(Superseded in part: E5 evidence now exists for the rows below; there is still no E6.)*
+
+## E5 / PostgreSQL evidence added (synced 2026-12-04)
+
+Source: isolated QA-4 run `c58b2529` (41 passed / 2 failed; dirty tree on `9bc02a9`) and the PostgreSQL runs in `docs/testing/TEST_EXECUTION_REPORT.md`. Only what a spec actually drives is credited; rows not listed are unchanged. G4 (browser gate) is **PENDING** because the full run still has one failure (spec `g`).
+
+| Requirement | New evidence | Level | Limits |
+|---|---|---|---|
+| POS-D3 | `j-pos-buyer.spec.ts` 5/5 in a real browser: name+phone stored and receipt prints name only; invalid phone blocks payment; sale without identity succeeds; outlet buyer hides walk-in fields; API rejects walk-in data together with an outlet buyer. PostgreSQL: migration applied/inspected; walk-in race in `PosCheckoutConcurrencyTest`. | **E5 + PG E4** | BD-03 (retention) still open; no E6. |
+| POS-D1 / D6 / D7b | `d-pos.spec.ts` 4/4: cash pickup deducts stock and shows change; unknown barcode error; non-cash delivery with a driver keeps the sale paid and deducts stock once; failed delivery then authorized refund restocks only the saleable unit once. `b-product-inventory.spec.ts` 1/1 (leading-zero barcode, stock move, POS and audit log). | **E5** (UI path) | Single-user happy paths on a throw-away dataset; concurrency evidence is the PG suite, not the browser. |
+| POS-D1 / D6 / D7 (concurrency) | PostgreSQL `Concurrency` suite 24/24 incl. `PosRefundConcurrencyTest` (2) and `PosDeliveryConcurrencyTest` (2); `PosCheckoutConcurrencyTest` 6/6 (oversell, same-key races, duplicate non-cash reference, stock adjustment vs checkout). | **E4 on PostgreSQL** | Re-run required on the final tree (G3 PENDING). |
+| Navigation / RBAC shell (not a POS requirement) | `k-navigation.spec.ts` 23/23 (6 groups / 15 items, legacy `/marketplace` redirect, outlet subset, responsive, back/forward/refresh); `a-auth.spec.ts` 2/2. | **E5** | Sidebar/AccessNotice/`useRbacStore` changes are uncommitted (C1-FE-01); Jest 996 green. |
+| B2B payment lifecycle (not POS) | `g-b2b-payments.spec.ts` **FAILS**: `platform_owner` receives 403 on `GET /invoices` although `RbacMatrixSeeder` grants it `edit` on `invoices` (C1-RBAC-01). | **E5 negative** | Awaiting owner decision; do not read as a regression in POS. |
 - A test existing in source does not establish that it passes in the current checkout. A successful historical closeout does not establish current test results or UAT.
 - The RTM is not a complete product RTM: all non-POS process requirements remain unpopulated.

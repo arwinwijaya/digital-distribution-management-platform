@@ -9,11 +9,14 @@ Full detail, commands and timings: `docs/testing/TEST_EXECUTION_REPORT.md`.
 | RV | Result | Evidence |
 |---|---|---|
 | RV-01..RV-06, RV-07..RV-10 | **EXECUTED — PASS (E4, SQLite)** | Run B0: `PosCheckoutTest`, `PosNonCashCheckoutTest`, `PosRefundTest`, `PosB2bIsolationTest`, `PosBarcodeLookupTest`, `PosTechnicalOutletBoundaryTest`, `PosDeliveryTest`, `PosTechnicalOutletTest`, `PosTechnicalOutletMessagingTest`, `RbacPosCatalogTest` all `PASS`; 128 tests, 0 failed, 0 skipped. Re-run after D3 changes (B1): 143 passed. Also passed: `PosFoundationTest`, `FinancialReportingDatesTest`, `TrustedProxyTest`. |
-| RV-11, RV-12 (PostgreSQL concurrency) | **BLOCKED — not authorized / not executed** | Needs a confirmed-disposable PostgreSQL; none confirmed. Not SKIPPED, not PASSED. |
+| RV-11, RV-12 (PostgreSQL concurrency) | **EXECUTED — PASS (E4, isolated PostgreSQL)** — *superseded 2026-12-04; was BLOCKED in the first run* | Phase 2: `ddp-pgtest` confirmed disposable; `phpunit -c phpunit.pgsql.xml --testsuite Concurrency` = 24 tests, 130 assertions, 0 failures, **0 skipped**, incl. `PosRefundConcurrencyTest` (2) and `PosDeliveryConcurrencyTest` (2). To be re-run on the final tree (G3 PENDING). |
+| RV-17 `PosCheckoutConcurrencyTest` (new) | **EXECUTED — PASS after a defect fix (E4, PG)** | First run 1 of 6 failed (same key + different payload race returned a 200 replay); fixed in `PosCheckoutService::checkout()`; then 6/6, 58 assertions. Pint-only reformat of this file not re-run yet. |
+| RV-18 POS/reporting/RBAC classes on PostgreSQL | **EXECUTED — PASS (E4, PG)** | 136 tests, 979 assertions, 0 failures, 0 skipped. Ran before `PosWalkInBuyerTest` existed, so D3 on PG is evidenced by the migration check and the walk-in race test. |
 | RV-13..RV-16 (`page`, `noncash`, `refund`, `delivery` POS Jest tests) | **EXECUTED — PASS (E4)** | Run J0 and J1: `src/app/pos/page.test.tsx`, `noncash.test.tsx`, `refund.test.tsx`, `delivery.test.tsx` all `PASS`. Runner is Jest (`npx jest --ci`). |
-| QA-4 browser E2E | **BLOCKED — not authorized** | No E5 evidence. |
+| QA-4 browser E2E | **EXECUTED — PARTIAL (E5), gate G4 PENDING** — *superseded 2026-12-04; was BLOCKED* | Isolated stack, 1 worker, Edge, OPcache verified. Last full run `c58b2529`: 41 passed / 2 failed (g = C1-RBAC-01 product inconsistency, awaiting owner decision; i = fixed, re-run alone 7/7 as `5b7fa65d`). Earlier runs `10fd81e0` (37/5/1 not run) and `478078dd` (38/4/1 not run) explain the latency and 429 findings; `742b92d8` and `118ae78b` were infrastructure failures before any test. A final **full** run is still required. |
+| Harness interrupt path | **NOT EXECUTED** | SIGTERM and repeated-cleanup live tests were not run; only `node --test scripts/e2e-lifecycle.test.js` (11/11) covers them. |
 
-Observed alongside: 3 unrelated outlets-page tests and the 6-test `order-flow.test.js` HTTP suite failed with timeouts (see report); `order-flow.test.js` has not been re-run in isolation.
+Observed alongside (first run): 3 unrelated outlets-page tests and the 6-test `order-flow.test.js` HTTP suite failed with timeouts; later resolved/isolated (outlets fixed by warm-up, `order-flow` 6/6 alone, `products/page.test` flaky under load) - see `13_REMEDIATION_BACKLOG.md` QA-1.
 
 The register below is the **original** list and is kept unchanged for history.
 

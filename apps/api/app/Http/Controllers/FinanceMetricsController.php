@@ -21,12 +21,11 @@ class FinanceMetricsController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $isAdmin = $user && $this->authorization->isAdmin($user);
-        $isFinance = $user && $this->authorization->isFinance($user);
+        $isGlobal = $user && $this->authorization->hasGlobalInvoiceScope($user);
         $isOutlet = $user && $this->authorization->hasCurrentRole($user, 'outlet');
         $outlet = $isOutlet ? $user->outlet : null;
 
-        if (! $isAdmin && ! $isFinance && (! $isOutlet || ! $outlet || ! $outlet->is_active)) {
+        if (! $isGlobal && (! $isOutlet || ! $outlet || ! $outlet->is_active)) {
             return response()->json(['status' => 'error', 'message' => 'Unauthorized.'], 403);
         }
 
@@ -57,7 +56,7 @@ class FinanceMetricsController extends Controller
         }
 
         $outletId = null;
-        if ($isAdmin || $isFinance) {
+        if ($isGlobal) {
             $outletId = $request->query('outlet_id') !== null ? (int) $request->query('outlet_id') : null;
         } else {
             $outletId = $outlet->id;

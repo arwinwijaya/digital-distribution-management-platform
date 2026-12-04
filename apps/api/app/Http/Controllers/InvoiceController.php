@@ -70,18 +70,17 @@ class InvoiceController extends Controller
     private function authorizedInvoice(Request $request, int $id): Invoice
     {
         $user = $request->user();
-        $isAdmin = $this->authorization->isAdmin($user);
-        $isFinance = $this->authorization->isFinance($user);
+        $isGlobal = $this->authorization->hasGlobalInvoiceScope($user);
         $isOutlet = $this->authorization->hasCurrentRole($user, 'outlet');
 
-        if (! $isAdmin && ! $isFinance && ! $isOutlet) {
+        if (! $isGlobal && ! $isOutlet) {
             abort(403, 'Unauthorized.');
         }
 
         // Find the header first; do not load sensitive relations until ownership is verified.
         $invoice = Invoice::query()->findOrFail($id);
 
-        if (! $isAdmin && ! $isFinance) {
+        if (! $isGlobal) {
             $outlet = $user->outlet;
             if (! $outlet) {
                 abort(403, 'The authenticated user is not associated with an outlet.');
@@ -97,9 +96,8 @@ class InvoiceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $isAdmin = $this->authorization->isAdmin($user);
-        $isFinance = $this->authorization->isFinance($user);
-        if (! $isAdmin && ! $isFinance && ! $this->authorization->hasCurrentRole($user, 'outlet')) {
+        $isGlobal = $this->authorization->hasGlobalInvoiceScope($user);
+        if (! $isGlobal && ! $this->authorization->hasCurrentRole($user, 'outlet')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized.',
@@ -118,7 +116,7 @@ class InvoiceController extends Controller
         $limit = (int) $request->query('limit', 25);
         $query = Invoice::query()->orderByDesc('id');
 
-        if (! $isAdmin && ! $isFinance) {
+        if (! $isGlobal) {
             $outlet = $user->outlet;
             if (! $outlet) {
                 return response()->json([

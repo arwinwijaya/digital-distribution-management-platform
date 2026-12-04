@@ -44,6 +44,18 @@ class FinanceAuthorizationService
         return $this->isAdmin($user) || $this->isPlatformOwner($user);
     }
 
+    /**
+     * Global (all-outlet) read scope for invoice and receivable surfaces: admin, platform_owner (superset of admin) and
+     * finance. This is a DATA SCOPE only. Whether the caller may reach the endpoint at all is decided by the
+     * `rbac:invoices:<level>` route middleware (the operator-customisable matrix), which runs first; the role never
+     * bypasses it, and no payment verification/reversal authority follows from it (those use `payments_verify` /
+     * `payments_reverse`). Outlet users have an own-outlet scope; every other role has no invoice scope.
+     */
+    public function hasGlobalInvoiceScope(User $user): bool
+    {
+        return $this->isAdminOrOwner($user) || $this->isFinance($user);
+    }
+
     public function assertAdmin(User $user): void
     {
         abort_unless($this->isAdmin($user), 403, 'Unauthorized. Only admins can perform this action.');

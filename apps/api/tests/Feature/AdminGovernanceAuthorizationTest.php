@@ -164,6 +164,34 @@ class AdminGovernanceAuthorizationTest extends TestCase
         }
     }
 
+    public function test_the_database_itself_refuses_set_based_update_and_delete_of_audit_rows_but_allows_user_removal(): void
+    {
+        $user = User::factory()->admin()->create();
+        $log = AuditLog::create(['user_id' => $user->id, 'action' => 'x.test', 'entity_type' => 'x', 'entity_id' => '1', 'result' => 'success', 'summary' => ['a' => 1]]);
+
+        foreach ([
+            fn () => \DB::table('audit_logs')->where('id', $log->id)->update(['result' => 'tampered']),
+            fn () => \DB::table('audit_logs')->where('id', $log->id)->update(['summary' => '{"a":2}']),
+            fn () => \DB::table('audit_logs')->where('id', $log->id)->update(['user_id' => null, 'action' => 'other']),
+            fn () => \DB::table('audit_logs')->where('id', $log->id)->delete(),
+            fn () => \DB::table('audit_logs')->delete(),
+        ] as $attempt) {
+            try {
+                // A savepoint, so a refused statement does not abort the surrounding PostgreSQL test transaction.
+                \DB::transaction($attempt);
+                $this->fail('the database must refuse to change or remove an audit row');
+            } catch (\Illuminate\Database\QueryException) {
+                $this->assertSame('success', \DB::table('audit_logs')->where('id', $log->id)->value('result'));
+            }
+        }
+
+        // The FK's ON DELETE SET NULL (account removal) is the one allowed change and leaves every other column intact.
+        \DB::table('users')->where('id', $user->id)->delete();
+        $row = \DB::table('audit_logs')->where('id', $log->id)->first();
+        $this->assertNull($row->user_id);
+        $this->assertSame('x.test', $row->action);
+    }
+
     // --- Product and sales-channel writes (matrix only) ------------------------------------------------------------
 
     public function test_product_and_sales_channel_writes_follow_the_matrix_for_owner_and_deny_other_roles(): void

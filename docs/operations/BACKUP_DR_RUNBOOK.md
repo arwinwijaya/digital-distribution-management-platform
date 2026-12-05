@@ -43,9 +43,13 @@ Proposed targets (BD-09, **unapproved**): RPO 24 h (nightly), tightening to 1 h 
 
 `scripts/pg-backup-restore-drill.sh` runs the whole cycle against the disposable container only, creates two uniquely named databases, and drops them and its temporary files on exit. It refuses to run if the container has volume mounts, never touches `ddp_test`, and never prints credentials. Result recorded in `docs/testing/TEST_EXECUTION_REPORT.md` (Checkpoint E): **PASSED**, dataset small and fictional. **Not evidence of production restore time.**
 
+### Representative business-data drill (2026-12-05)
+
+`scripts/pg-business-restore-drill.sh` repeats the cycle with synthetic business data created through the real application (10,075 rows in 59 tables: B2B cash and credit orders in every state, POS sales and refunds, payments and reversals, invoices, ledgered stock, cancellations with compensation, deliveries, audit). All 503 reconciliation figures (and 127 invariants) were identical before backup and after restore, the audit immutability trigger was intact, and 41 read/write smoke checks passed on the restored database. Measured on tmpfs with a 15.8 MB database: dump 1.2 s, restore 2.0 s, decrypt+restore+reconcile 3.6 s. These are measurements, **not an approved RTO**; **no RPO is claimed**; production-volume behavior, WAL/PITR, off-host copy, uploaded files and Redis are not covered. Report: `docs/operations/REPRESENTATIVE_RESTORE_DRILL_REPORT.md`.
+
 ## Gaps (open)
 
 - No scheduled production backup exists in the repository (`docs/DEPLOY_VPS.md` only says "back up `postgres_data` periodically"). A cron/systemd timer plus off-host copy plus failure alerting is **not implemented**; it needs infrastructure the repository does not own.
 - Backup-failure alerting is not implemented. A backup job that fails silently is the most common failure mode.
 - Point-in-time recovery (WAL archiving) is not configured.
-- The drill must be repeated on production-sized data to measure real RTO, and then periodically (proposal: quarterly).
+- The drill must be repeated on production-sized data to measure real RTO, and then periodically (proposal: quarterly). The representative-data drill above removes the 'no orders' limitation of the first drill but not the size limitation.

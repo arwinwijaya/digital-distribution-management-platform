@@ -546,7 +546,7 @@ flowchart LR
 
 ## 27. Deployment and environments
 
-**AS-IS:** Docker Compose, Nginx, PHP-FPM, Next web, PostgreSQL 16, Redis 7, queue worker, scheduler. `deploy-vps.yml` pushes deployment on `main`. API container owns migrations/seeding. **GAP:** no quality gate before deploy; no automated backup/rollback script found. Operational instructions: [DEPLOY_VPS](docs/DEPLOY_VPS.md), [setup guide](docs/panduan-setup.md). No secret values here.
+**AS-IS:** Docker Compose, Nginx, PHP-FPM, Next web, PostgreSQL 16, Redis 7, queue worker, scheduler. `deploy-vps.yml` is manual (`workflow_dispatch`) in the working tree and deploys a named, CI-verified SHA; on GitHub `main` it is still the old push-triggered version until the change is pushed. API container owns migrations/seeding. **GAP:** no quality gate before deploy; no automated backup/rollback script found. Operational instructions: [DEPLOY_VPS](docs/DEPLOY_VPS.md), [setup guide](docs/panduan-setup.md). No secret values here.
 
 ```mermaid
 flowchart LR
@@ -605,7 +605,7 @@ flowchart LR
 | Kasir/POS | Lookup, barcode/source/seller/RBAC foundations | IMPLEMENTED partial | No checkout, hold, refund, receipt or `/kasir` UI; write gate not attached |
 | Analytics | Dashboard/insights/forecast | IMPLEMENTED partial | End-to-end POS attribution unproven |
 | Dummy mode | FE memory store; API dummy invoice detail/PDF | IMPLEMENTED partial | Not universal store isolation |
-| Deployment | Compose and push-main deploy | IMPLEMENTED | No CI gate or repo backup/rollback |
+| Deployment | Compose; manual CI-verified SHA deploy (local, unpushed) | PARTIAL | GitHub branch protection/environment approval not applied; no scheduled backup |
 
 ```mermaid
 flowchart TB
@@ -701,7 +701,8 @@ flowchart LR
 | ADR-003 | **AS-IS** B2B approval creates invoice before delivery | POS must not silently reuse incompatible lifecycle |
 | ADR-004 | **Approved spec D1–D8** POS reuses core records; central seller and global stock | Implementation remains incomplete; assumptions A1–A6 open |
 | ADR-005 | **PROPOSED** clarify/rename “Marketplace” if internal catalog terminology misleads | Business decision required before UX/API rename |
-| ADR-006 | **PROPOSED** restore CI quality gates before push-main deploy | Owner/runner/security/build steps to confirm |
+| ADR-006 | **PROPOSED** restore CI quality gates before push-main deploy. Repository-level controls are implemented locally (manual `workflow_dispatch` deploy, CI-success preflight, environment approval, health-verified deploy with code rollback; `docs/operations/RELEASE_GOVERNANCE.md`); GitHub branch protection and environment reviewers are NOT applied/verified; BD-12 stays PENDING | Owner must approve and apply the GitHub settings; first CI run on a pull request still needed |
+| ADR-007 | **APPROVED (direction)** PostgreSQL is the supported staging/production database; SQLite is for development and applicable automated tests only; PostgreSQL is authoritative for concurrency verification (`docs/architecture/DATABASE_RUNTIME_POLICY.md`) | Intermittent SQLite locking finding stays in the known-risk register |
 
 ```mermaid
 flowchart LR
@@ -782,7 +783,7 @@ flowchart LR
 
 | Risk | Evidence | Mitigation / owner decision |
 |---|---|---|
-| Unreviewed changes deploy | push to main deploy, no CI quality gate | add approved gates before deployment |
+| Unreviewed changes deploy | old workflow deployed on push to main; replaced locally by manual, CI-verified deploy | apply branch protection and environment reviewers (RELEASE_GOVERNANCE.md), then push |
 | Production seed enabled | compose sets `RUN_SEED=1`; seeded identities depend on deployed seeder/configuration | verify production seed contents and secure seed policy; do not copy credential values |
 | No automated backup/rollback script found | repository search | define, test and document operations |
 | LocalStorage token exposure | frontend auth implementation | threat-model XSS and storage strategy |

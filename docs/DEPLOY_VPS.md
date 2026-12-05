@@ -93,9 +93,9 @@ Script akan: `git pull` → validasi `.env` → `docker compose build` → `dock
 
 ---
 
-## 3. Auto Deploy via GitHub Actions
+## 3. Deploy Terkontrol via GitHub Actions
 
-Setiap `git push` ke branch `main` akan otomatis deploy ke VPS.
+**Push atau merge ke `main` TIDAK lagi men-deploy.** Deploy hanya berjalan lewat *Run workflow* manual dengan SHA commit yang jelas; aturan lengkap, pengaturan GitHub yang harus diterapkan pemilik repo, dan rollback ada di `docs/operations/RELEASE_GOVERNANCE.md` (status: perubahan repo belum di-push; pengaturan GitHub belum diterapkan/diverifikasi).
 
 ### Setup GitHub Secrets
 
@@ -138,16 +138,19 @@ File: `.github/workflows/deploy-vps.yml`
 
 ```yaml
 on:
-  push:
-    branches: [main]        # auto deploy saat push ke main
-  workflow_dispatch:        # manual trigger dari GitHub UI
+  workflow_dispatch:        # hanya manual: tidak ada trigger push/tag
+    inputs: environment, ref (SHA 40 karakter), confirm, backup_confirmed
 ```
 
-Manual trigger: GitHub → **Actions → Deploy to VPS → Run workflow**
+Syarat yang diperiksa otomatis sebelum deploy: SHA ada di `main`, workflow **CI** sukses untuk SHA itu, `confirm` sama dengan nama environment, dan untuk production `backup_confirmed=true`. Job `deploy` berjalan di GitHub Environment (production harus punya *required reviewers*). Setelah deploy, `/api/health` dan `/api/health/ready` harus 200; jika gagal, kode otomatis dikembalikan ke commit sebelumnya (migrasi database **tidak** di-rollback otomatis).
+
+Manual trigger: GitHub -> **Actions -> Deploy to VPS -> Run workflow**. Rollback = jalankan lagi dengan SHA terakhir yang sehat.
+
+`scripts/deploy.sh` di VPS sekarang mewajibkan `DEPLOY_REF=<SHA 40 karakter>` dan tidak lagi menjalankan `git pull origin main`.
 
 ### Verifikasi Workflow
 
-Setelah push ke `main`, cek di **Actions** tab. Step terakhir akan `curl http://VPS_HOST:8080/api/health` untuk memastikan API hidup.
+Cek tab **Actions**: job `preflight`, lalu persetujuan environment, lalu `deploy`. Langkah verifikasi memanggil `/api/health` dan `/api/health/ready`.
 
 ---
 

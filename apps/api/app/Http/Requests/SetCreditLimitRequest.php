@@ -23,6 +23,6 @@ class SetCreditLimitRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['limit_amount' => ['required', 'numeric', 'min:0', 'decimal:0,2']];
+        return ['limit_amount' => ['bail', 'required', 'numeric', 'min:0', 'regex:/^[+-]?\d{0,18}\.?\d{0,18}$/', 'decimal:0,2']];
     }
 }

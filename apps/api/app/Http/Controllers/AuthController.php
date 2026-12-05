@@ -95,7 +95,8 @@ class AuthController extends Controller
     public function login(Request $request): JsonResponse
     {
         $request->validate([
-            'email' => 'required|email',
+            // `bail` + `max` before `email`: advisory GHSA-cvfq-f547-rv2g (oversized Unicode domain DoS in 11.x).
+            'email' => 'bail|required|max:255|email',
             'password' => 'required|string',
         ]);
 

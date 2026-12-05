@@ -21,8 +21,9 @@ class UpdateDeliveryStatusRequest extends FormRequest
             'recipient_name' => ['required_if:status,delivered', 'nullable', 'string', 'max:255'],
             'proof_of_delivery_url' => ['required_if:status,delivered', 'nullable', 'url', 'max:2048'],
             'proof_of_delivery' => ['sometimes', 'nullable', 'array'],
-            'proof_of_delivery.photo_url' => ['sometimes', 'nullable', 'url', 'max:2048'],
-            'proof_of_delivery.signature_url' => ['sometimes', 'nullable', 'url', 'max:2048'],
+            // No `sometimes` on nested keys: GHSA-f3ph-5p6j-34xr skips nested `sometimes` rules for the `__missing__` sentinel.
+            'proof_of_delivery.photo_url' => ['nullable', 'url', 'max:2048'],
+            'proof_of_delivery.signature_url' => ['nullable', 'url', 'max:2048'],
             'failure_reason' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ];

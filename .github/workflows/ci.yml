@@ -1,10 +1,10 @@
 name: CI
 
 # Quality gates for every pull request and every push to main. This workflow NEVER deploys and holds no deployment
-# secrets. `deploy-vps.yml` is a separate workflow that today runs on push to main WITHOUT waiting for this one
-# (ADR-006 in SYSTEM_DESIGN.md is still PROPOSED): to make these checks a deployment gate, require this workflow as a
-# status check in branch protection for `main` (or chain the deploy with `workflow_run`). That change needs the
-# repository owner's approval and was not made here.
+# secrets. `deploy-vps.yml` is manual (workflow_dispatch) and its preflight refuses any commit without a successful run
+# of this workflow. For the branch-protection side, require the single aggregate check `CI gate` (job `ci-gate` below)
+# on `main` (docs/operations/RELEASE_GOVERNANCE.md). PostgreSQL is the authoritative engine for concurrency; SQLite is a
+# development/test engine (docs/architecture/DATABASE_RUNTIME_POLICY.md).
 on:
   pull_request:
   push:
@@ -28,13 +28,28 @@ jobs:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           extensions: mbstring, bcmath, gd, intl, zip, pdo_sqlite, pdo_pgsql, exif, pcntl
           coverage: none
+      - run: mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
       - run: composer install --no-interaction --prefer-dist --no-progress
       - run: cp .env.example .env && php artisan key:generate --no-interaction && php artisan jwt:secret --force --no-interaction
+      # Style gate for NEW work only: Pint on the PHP files this pull request changes. 243 existing files already deviate from
+      # the Laravel preset (see docs/quality/STATIC_ANALYSIS.md); a repository-wide reformat is deliberately not done.
+      - name: Pint on changed PHP files (pull requests)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          files=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA"...HEAD -- 'apps/api/*.php' | sed 's#^apps/api/##' | grep -v '^vendor/' || true)
+          if [ -z "$files" ]; then echo "no changed PHP files"; exit 0; fi
+          cd apps/api && php vendor/bin/pint --test $files
       - run: php vendor/bin/phpunit --no-progress
 
   backend-postgres:
@@ -66,6 +81,7 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, bcmath, gd, intl, zip, pdo_sqlite, pdo_pgsql, exif, pcntl
           coverage: none
+      - run: mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
       - run: composer install --no-interaction --prefer-dist --no-progress
       - run: cp .env.example .env && php artisan key:generate --no-interaction && php artisan jwt:secret --force --no-interaction
       - run: php vendor/bin/phpunit -c phpunit.pgsql.xml --testsuite Unit,Feature --no-progress
@@ -77,12 +93,27 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # `order-flow.test.js` boots a real PHP server on a temporary SQLite database, so the Jest job needs PHP and the API
+      # dependencies (the first GitHub run failed here because the runner had no prepared API checkout).
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, bcmath, gd, intl, zip, pdo_sqlite, exif, pcntl
+          coverage: none
+      - run: mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+        working-directory: apps/api
+      - run: composer install --no-interaction --prefer-dist --no-progress
+        working-directory: apps/api
+      - run: cp .env.example .env && php artisan key:generate --no-interaction && php artisan jwt:secret --force --no-interaction
+        working-directory: apps/api
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npx tsc --noEmit
+        working-directory: apps/web
+      - run: npm run lint:eslint
         working-directory: apps/web
       - run: node ../../node_modules/jest/bin/jest.js --ci
         working-directory: apps/web
@@ -108,3 +139,21 @@ jobs:
         with:
           node-version: '22'
       - run: npm audit --omit=dev --audit-level=high
+
+  # Single aggregate status for branch protection. Required on `main`. The advisory report is deliberately excluded
+  # (see docs/security/SECURITY_ADVISORY_REMEDIATION.md); every other job must have succeeded. A skipped or cancelled
+  # job counts as a failure.
+  ci-gate:
+    name: CI gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [backend-sqlite, backend-postgres, frontend]
+    steps:
+      - name: Require every gating job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || { echo "::error::a gating job did not succeed ($r)"; exit 1; }
+          done

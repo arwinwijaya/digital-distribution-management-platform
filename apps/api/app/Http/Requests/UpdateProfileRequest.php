@@ -24,8 +24,9 @@ class UpdateProfileRequest extends FormRequest
             'name'  => ['sometimes', 'string', 'max:255'],
             'email' => [
                 'sometimes',
-                'email',
+                'bail',
                 'max:255',
+                'email',
                 'unique:users,email,' . $this->user()?->getKey(),
             ],
             // `role` intentionally omitted — must not be accepted via profile update.

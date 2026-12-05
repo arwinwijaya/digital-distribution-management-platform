@@ -19,7 +19,7 @@ class RegisterOutletRequest extends FormRequest
     {
         return [
             'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255|unique:users,email',
+            'email' => 'bail|required|max:255|email|unique:users,email',
             'password' => 'required|string|min:8|confirmed',
             'phone' => 'required|string|max:32',
             'address' => 'required|string|max:255',

@@ -1,53 +1,160 @@
 name: Deploy to VPS
 
+# MANUAL, GATED DEPLOYMENT. This workflow is never triggered by a push, a merge or a tag.
+# A person starts it from the Actions tab (workflow_dispatch) and names the exact commit to deploy.
+#
+# Gates enforced by this file:
+#   1. `preflight`: inputs are valid, the commit exists on `main`, and the CI workflow concluded `success` for that
+#      exact commit. A production run also requires the operator to attest that a fresh verified backup exists.
+#   2. `deploy`: runs inside the GitHub *Environment* named in the input. Configure required reviewers on the
+#      `production` environment (Settings > Environments) so a second person must approve before this job starts
+#      (see docs/operations/RELEASE_GOVERNANCE.md; that setting cannot be expressed in this file).
+#   3. Health verification (/api/health and /api/health/ready) with an automatic code rollback to the previously
+#      deployed commit if verification fails. Database migrations are NOT rolled back automatically (see the runbook).
+# Rollback by hand = run this workflow again with the previous known-good commit.
+
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Deployment environment'
+        description: 'Target environment'
         required: true
-        default: 'production'
+        default: 'staging'
         type: choice
         options:
-          - production
           - staging
+          - production
+      ref:
+        description: 'Full 40-character commit SHA to deploy (must be on main and have a successful CI run)'
+        required: true
+        type: string
+      confirm:
+        description: 'Type the environment name again to confirm'
+        required: true
+        type: string
+      backup_confirmed:
+        description: 'PRODUCTION ONLY: I confirm a fresh, verified, encrypted backup exists (docs/operations/BACKUP_DR_RUNBOOK.md)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy to VPS
+  preflight:
+    name: Preflight (inputs, main ancestry, CI success)
     runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.environment || 'production' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.validate.outputs.sha }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: Validate inputs
+        id: validate
+        env:
+          INPUT_ENV: ${{ inputs.environment }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_BACKUP: ${{ inputs.backup_confirmed }}
+        run: |
+          set -eu
+          if [ "$INPUT_CONFIRM" != "$INPUT_ENV" ]; then
+            echo "::error::confirm must equal the environment name ($INPUT_ENV)"; exit 1
+          fi
+          if ! printf '%s' "$INPUT_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::ref must be a full 40-character lowercase commit SHA"; exit 1
+          fi
+          if [ "$INPUT_ENV" = "production" ] && [ "$INPUT_BACKUP" != "true" ]; then
+            echo "::error::production requires backup_confirmed = true"; exit 1
+          fi
+          echo "sha=$INPUT_REF" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Commit must be reachable from main
+        env:
+          SHA: ${{ steps.validate.outputs.sha }}
+        run: |
+          set -eu
+          git cat-file -e "$SHA^{commit}" || { echo "::error::commit not found"; exit 1; }
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::commit is not on main (unreviewed branch commits cannot be deployed)"; exit 1; }
+
+      - name: CI must have succeeded for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.validate.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          ok=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=completed&per_page=20" \
+                 --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+          if [ "${ok:-0}" -lt 1 ]; then
+            echo "::error::no successful CI run found for $SHA; deployment refused"; exit 1
+          fi
+          echo "CI succeeded for $SHA"
+
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Required reviewers / wait timer / branch policy are configured on this Environment in repository settings.
+    environment: ${{ inputs.environment }}
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+    steps:
       - name: Setup SSH
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
 
-      - name: Add VPS to known hosts
+      - name: Trust the VPS host key
         run: |
-          ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
+          set -eu
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Deploy to VPS
+      - name: Record the currently deployed commit (rollback target)
+        id: previous
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
-            "cd ${{ secrets.VPS_DEPLOY_PATH }} && git pull origin main && bash scripts/deploy.sh"
+          set -eu
+          prev=$(ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "cd '${{ secrets.VPS_DEPLOY_PATH }}' && git rev-parse HEAD" || true)
+          echo "previous=$prev" >> "$GITHUB_OUTPUT"
+          echo "Previous commit: ${prev:-unknown}"
 
-      - name: Verify deployment
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
+      - name: Deploy the requested commit
         run: |
-          for i in {1..30}; do
-            if curl -f -s "http://${{ secrets.VPS_HOST }}:8080/api/health" > /dev/null; then
-              echo "✅ Deployment successful - API is healthy"
-              exit 0
+          set -eu
+          ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "cd '${{ secrets.VPS_DEPLOY_PATH }}' && git fetch --prune origin && git checkout --detach '$SHA' && DEPLOY_REF='$SHA' bash scripts/deploy.sh"
+
+      - name: Verify deployment (liveness and database readiness)
+        run: |
+          set -eu
+          base="http://${{ secrets.VPS_HOST }}:8080"
+          for i in $(seq 1 30); do
+            if curl -fsS "$base/api/health" >/dev/null && curl -fsS "$base/api/health/ready" >/dev/null; then
+              echo "API is live and ready"; exit 0
             fi
-            echo "Waiting for API... ($i/30)"
-            sleep 10
+            echo "Waiting for API... ($i/30)"; sleep 10
           done
-          echo "❌ Deployment verification failed"
-          exit 1
+          echo "::error::deployment verification failed"; exit 1
+
+      - name: Roll back the code to the previous commit
+        if: failure() && steps.previous.outputs.previous != ''
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.previous }}
+        run: |
+          set -eu
+          echo "::warning::rolling code back to $PREVIOUS (database migrations are not reverted automatically)"
+          ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "cd '${{ secrets.VPS_DEPLOY_PATH }}' && git checkout --detach '$PREVIOUS' && DEPLOY_REF='$PREVIOUS' bash scripts/deploy.sh"

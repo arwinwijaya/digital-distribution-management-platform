@@ -25,7 +25,7 @@ class PosCheckoutRequest extends FormRequest
             'payment_method' => ['required', 'string', Rule::exists('payment_methods', 'code')->where('is_active', true)],
             // D6: required for non-cash methods (checked in withValidator); the actor attests it was verified.
             'verification_reference' => ['nullable', 'string', 'max:64'],
-            'amount_received' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
+            'amount_received' => ['bail', 'required', 'numeric', 'gt:0', 'regex:/^[+-]?\d{0,18}\.?\d{0,18}$/', 'decimal:0,2'],
             'fulfillment' => ['required', Rule::in(PosCheckoutService::FULFILLMENT)],
             'buyer_outlet_id' => ['nullable', 'integer', 'exists:outlets,id'],
             // D3: optional walk-in identity, only meaningful when no existing outlet is the buyer. Stored as POS metadata.

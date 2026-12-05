@@ -6,9 +6,14 @@ set -e
 # Jalankan di VPS: ./deploy.sh  atau  bash scripts/deploy.sh
 #
 # Langkah:
-#   1. Pull kode terbaru dari git
+#   1. Checkout commit eksplisit (DEPLOY_REF) - TIDAK pernah "git pull main" otomatis
 #   2. Build ulang Docker images
 #   3. Restart services dengan docker compose
+#   4. Verifikasi health (liveness + readiness); gagal => exit 1
+#
+# Pemakaian:  DEPLOY_REF=<40-char commit SHA> bash scripts/deploy.sh
+# DEPLOY_REF wajib. Riwayat deploy dicatat di .git/ddp-deploy-history (tidak ter-track).
+# Rollback kode = jalankan lagi dengan SHA sebelumnya. Migrasi database TIDAK di-rollback otomatis.
 # ─────────────────────────────────────────────────────────────────────────────
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,13 +25,29 @@ echo "  $(date '+%Y-%m-%d %H:%M:%S')"
 echo "=========================================="
 echo ""
 
-# ── 1. Git pull ─────────────────────────────────────────────────────────────
-echo "📥 Pulling latest code..."
-if [ -d ".git" ]; then
-  git pull origin main
-else
-  echo "⚠️  Not a git repo, skipping git pull"
+# ── 1. Checkout commit eksplisit ────────────────────────────────────────────
+if [ -z "${DEPLOY_REF:-}" ]; then
+  echo "❌ DEPLOY_REF belum diisi. Contoh: DEPLOY_REF=<40-char commit SHA> bash scripts/deploy.sh"
+  echo "   Skrip ini tidak lagi menarik 'main' secara otomatis."
+  exit 1
 fi
+if ! printf '%s' "$DEPLOY_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+  echo "❌ DEPLOY_REF harus SHA commit lengkap (40 karakter hex)."
+  exit 1
+fi
+if [ ! -d ".git" ]; then
+  echo "❌ Bukan repo git; tidak bisa memverifikasi revisi."
+  exit 1
+fi
+PREVIOUS_REF="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+echo "📥 Checkout $DEPLOY_REF (sebelumnya: $PREVIOUS_REF)"
+git fetch --prune origin
+git checkout --detach "$DEPLOY_REF"
+if [ "$(git rev-parse HEAD)" != "$DEPLOY_REF" ]; then
+  echo "❌ HEAD tidak sama dengan DEPLOY_REF setelah checkout."
+  exit 1
+fi
+echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') deploy $DEPLOY_REF previous=$PREVIOUS_REF" >> .git/ddp-deploy-history
 
 # ── Load .env ───────────────────────────────────────────────────────────────
 set -a
@@ -71,17 +92,18 @@ echo "⏳ Waiting for services to be healthy..."
 for i in {1..60}; do
   if docker compose ps | grep -q "healthy\|running"; then
     # Cek API health endpoint
-    if curl -sf http://localhost:${APP_PORT:-8080}/api/health > /dev/null 2>&1; then
-      echo "✅ API is healthy!"
+    if curl -sf http://localhost:${APP_PORT:-8080}/api/health > /dev/null 2>&1        && curl -sf http://localhost:${APP_PORT:-8080}/api/health/ready > /dev/null 2>&1; then
+      echo "✅ API is live and ready!"
       break
     fi
   fi
   echo "   Waiting... ($i/60)"
   sleep 5
   if [ "$i" -eq 60 ]; then
-    echo "⚠️  Health check timeout, cek logs:"
+    echo "❌ Health check timeout, cek logs:"
     docker compose ps
     docker compose logs --tail=50 api nginx
+    exit 1
   fi
 done
 
